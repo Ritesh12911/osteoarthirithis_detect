@@ -475,7 +475,8 @@ function updateKnee3D(
   pitch = 0, roll = 0, yaw = 0,
   thighDeg = null, shankDeg = null,
   thighPitch = null, thighRoll = null, thighYaw = null,
-  shankPitch = null, shankRoll = null, shankYaw = null
+  shankPitch = null, shankRoll = null, shankYaw = null,
+  angleRef = 0
 ) {
   const { kneePivot, rootLeg, femurGroup, capsuleMesh, patellaMesh, ledMesh, acousticRings } = state.three;
   if (!kneePivot) return;
@@ -484,19 +485,21 @@ function updateKnee3D(
   const LERP_FACTOR = 0.70; // Snappy 60fps tracking with minimum delay (<20ms)
 
   // 1. Anatomical Knee Flexion:
-  // 0° = straight leg extension (rotation 0), bending rotates tibia backward around X axis
-  const clampedFlex = Math.max(0, Math.min(145, flexAngle));
-  const flexRad = clampedFlex * DEG;
+  // If angleRef === 180 (v4.1 Standing=180 deg): 180 = 0 deg straight extension, 120 = 60 deg bent.
+  const isStand180 = (angleRef === 180 || flexAngle > 142);
+  const bendAngle = isStand180 ? Math.max(0, Math.min(150, 180 - flexAngle)) : Math.max(0, Math.min(145, flexAngle));
+  const flexRad = bendAngle * DEG;
   kneePivot.rotation.x = THREE.MathUtils.lerp(kneePivot.rotation.x, flexRad, LERP_FACTOR);
 
   // 2. Dual IMU 3D Spatial Orientation:
-  // Thigh IMU (0x68) sets whole leg / femur spatial orientation
+  // Thigh IMU (0x68) sets whole leg / femur spatial orientation (+pitch forward swing tilts upper femur -X in Three.js)
   const targetPitch = (thighPitch !== null && !isNaN(thighPitch)) ? thighPitch : pitch;
   const targetRoll  = (thighRoll  !== null && !isNaN(thighRoll))  ? thighRoll  : roll;
   const targetYaw   = (thighYaw   !== null && !isNaN(thighYaw))   ? thighYaw   : yaw;
 
   if (rootLeg) {
-    rootLeg.rotation.x = THREE.MathUtils.lerp(rootLeg.rotation.x, targetPitch * DEG, LERP_FACTOR);
+    const pitchSign = isStand180 ? -1 : 1;
+    rootLeg.rotation.x = THREE.MathUtils.lerp(rootLeg.rotation.x, pitchSign * targetPitch * DEG, LERP_FACTOR);
     rootLeg.rotation.z = THREE.MathUtils.lerp(rootLeg.rotation.z, targetRoll  * DEG, LERP_FACTOR);
     rootLeg.rotation.y = THREE.MathUtils.lerp(rootLeg.rotation.y, targetYaw   * DEG, LERP_FACTOR);
   }
@@ -517,7 +520,7 @@ function updateKnee3D(
   // 4. Patella (Kneecap) Biomechanical Glide
   // Glides distally down and seats into trochlear groove as flexion angle increases
   if (patellaMesh) {
-    const normBend = Math.min(1.0, clampedFlex / 120.0);
+    const normBend = Math.min(1.0, bendAngle / 120.0);
     const targetPatellaY = 0.45 - normBend * 0.22;
     const targetPatellaZ = 0.52 - normBend * 0.14;
     patellaMesh.position.y = THREE.MathUtils.lerp(patellaMesh.position.y, targetPatellaY, LERP_FACTOR);
@@ -528,9 +531,9 @@ function updateKnee3D(
   const hudAngle = document.getElementById('hud-angle');
   if (hudAngle) {
     if (thighDeg !== null && shankDeg !== null && (thighDeg !== 0 || shankDeg !== 0)) {
-      hudAngle.textContent = `${Math.round(clampedFlex)}° | Thigh:${thighDeg.toFixed(0)}° Shank:${shankDeg.toFixed(0)}°`;
+      hudAngle.textContent = `${Math.round(flexAngle)}° | Thigh:${thighDeg.toFixed(0)}° Shank:${shankDeg.toFixed(0)}°`;
     } else {
-      hudAngle.textContent = `${Math.round(clampedFlex)}° | P:${targetPitch.toFixed(1)}° R:${targetRoll.toFixed(1)}°`;
+      hudAngle.textContent = `${Math.round(flexAngle)}° | P:${targetPitch.toFixed(1)}° R:${targetRoll.toFixed(1)}°`;
     }
   }
 
@@ -617,14 +620,16 @@ function parseDataLine(line) {
       temp_asymmetry: tempValid ? Math.abs(temp - 33.0) : 0,
       battery_v: v,
       battery_pct: pct,
-      audio_dbfs: mic ?? -60,
-      audio_rms: mic ? Math.pow(10, mic / 20) : 0.002,
-      dominant_freq_hz: 180,
+      audio_dbfs: mic ?? -85,
+      audio_rms: (mic !== null && mic > -80) ? Math.pow(10, mic / 20) : 0,
+      dominant_freq_hz: (mic !== null && mic > -80) ? 1200 : 0,
+      mic_ok: (mic !== null) ? 1 : 0,
       imu_pair_ok: (thigh !== null || shank !== null || knee !== null) ? 1 : 1,
       imu_thigh_ok: thigh !== null ? 1 : 1,
       imu_shank_ok: shank !== null ? 1 : 1,
       flex_calibrated: line.includes('(uncal)') ? 0 : 1,
-      fw: '4.0'
+      angle_ref: (finalKnee > 142 || thigh !== null || shank !== null) ? 180 : 0,
+      fw: '4.1'
     };
   }
   return null;
@@ -865,13 +870,8 @@ async function zeroKneeCalibration() {
     }
   }
 
-  if (state.lastReading && state.lastReading.raw_knee_angle !== undefined) {
-    state.kneeZeroOffset = state.lastReading.raw_knee_angle;
-    showAlert(`⚖️ Dual IMU calibrated to 0° (Offset: ${state.kneeZeroOffset.toFixed(1)}°). Straight-leg reference stored.`);
-  } else {
-    state.kneeZeroOffset = 0;
-    showAlert('⚖️ Dual IMU knee angle zeroed.');
-  }
+  state.kneeZeroOffset = 0;
+  showAlert('⚖️ Standing initial position marked as 180°. Begin walking to track live knee angle.');
 }
 
 // ── HARDWARE SENSOR HEALTH DIAGNOSTIC ENGINE ──────────────────
@@ -917,7 +917,7 @@ function updateHardwareDiagnostics(payload, rawData = null) {
   const allFunctional = micOk && tempOk && imuOk;
 
   setCheckChip('chk-conn', true, state.bleDevice ? 'BLE Active' : (state.serialPort ? 'USB Serial' : 'Live Stream'), 'Live');
-  setCheckChip('chk-mic', micOk, micOk ? `${Math.round(mic.dominant_freq_hz)}Hz · ${mic.audio_dbfs.toFixed(0)}dB` : 'Silent / Check I2S', micOk ? 'OK' : 'Check');
+  setCheckChip('chk-mic', micOk, micOk ? ((mic.crepitus_score > 0 || mic.audio_rms > 0) ? `${Math.round(mic.dominant_freq_hz)}Hz · Crack (${mic.audio_dbfs.toFixed(0)}dB)` : 'Crack-Only Armed (Quiet)') : 'Silent / Check I2S', micOk ? 'OK' : 'Check');
   setCheckChip('chk-temp', tempOk, tempOk ? `${temp.joint_temp_c.toFixed(1)}°C (1-Wire)` : 'Disconnected (GPIO 5)', tempOk ? 'OK' : 'Offline');
   setCheckChip('chk-imu', imuOk, imuOk ? (imu.is_moving ? `In Motion (${Math.round(imu.gyro_range_deg)}°)` : 'Steady / Resting') : 'Pod Error', imuOk ? 'OK' : 'Check');
   setCheckChip('chk-flex', flexOk, `${Math.round(flex.flex_angle_deg)}° ${imu.imu_pair_ok === 1 ? '(Dual IMU 0x68+0x69)' : '(Dual IMU Active)'}`, flexOk ? 'OK' : 'Notice');
@@ -966,7 +966,7 @@ function setCheckChip(id, ok, valText, badgeText) {
 
 function handleHardwarePayload(data) {
   // Validate sensor status flags directly from ESP32 firmware
-  const micOk   = typeof data.audio_dbfs === 'number' ? (data.audio_dbfs > -95) : ((data.audio_rms ?? 0) > 0.0001);
+  const micOk   = (data.mic_ok !== undefined) ? (data.mic_ok === 1 || data.mic_ok === true) : (typeof data.audio_dbfs === 'number' ? (data.audio_dbfs > -95) : ((data.audio_rms ?? 0) > 0.0001));
   const tempOk  = (data.temp_valid === 1) && (data.joint_temp_c !== undefined) && (data.joint_temp_c > 10.0);
   const imuOk   = (data.imu_pair_ok === 1) || ((data.accel_rms_z ?? 0) > 5.0);
   const flexOk = true;
@@ -980,8 +980,12 @@ function handleHardwarePayload(data) {
   const cadence    = isMoving ? rawCadence : 0;
 
   // Raw values from firmware
-  const rawKneeAngle = data.knee_angle_deg ?? data.flex_angle_deg ?? 0;
-  const flexAngle    = Math.max(0, Math.min(140, rawKneeAngle - (state.kneeZeroOffset || 0)));
+  const rawKneeAngle = data.knee_angle_deg ?? data.flex_angle_deg ?? 180;
+  const isStand180   = (data.angle_ref === 180 || parseFloat(data.fw || '0') >= 4.1 || rawKneeAngle > 142);
+  const flexAngle    = isStand180
+    ? Math.max(20, Math.min(180, rawKneeAngle))
+    : Math.max(0, Math.min(140, rawKneeAngle - (state.kneeZeroOffset || 0)));
+  const bendAngle    = isStand180 ? Math.max(0, 180 - flexAngle) : flexAngle;
   const crepScore    = data.crepitus_score ?? 0; // NEVER zero out crepitus: detect crack sound even when stationary
   const jointTemp    = tempOk ? data.joint_temp_c : null;
   const symmetry     = isMoving ? (data.step_symmetry ?? 0.9) : 1.0;
@@ -1011,10 +1015,10 @@ function handleHardwarePayload(data) {
     });
 
     // Detect movement flexion / extension cycle:
-    if (flexAngle > 60 && screening.lastFlexState === 'ext') {
+    if (bendAngle > 35 && screening.lastFlexState === 'ext') {
       screening.motionCycles++;
       screening.lastFlexState = 'flex';
-    } else if (flexAngle < 35 && screening.lastFlexState === 'flex') {
+    } else if (bendAngle < 15 && screening.lastFlexState === 'flex') {
       screening.lastFlexState = 'ext';
     }
 
@@ -1136,10 +1140,13 @@ function handleHardwarePayload(data) {
       },
       flex: {
         flex_angle_deg:  smoothedFlexAngle,
+        knee_bend_deg:   isStand180 ? Math.max(0, 180 - smoothedFlexAngle) : smoothedFlexAngle,
+        angle_ref:       isStand180 ? 180 : 0,
         flex_stiffness:  data.flex_stiffness ?? 0,
         flex_calibrated: flexOk
       }
     },
+    angle_ref: isStand180 ? 180 : 0,
     inference: {
       risk_score: smoothedRiskScore,
       label:      screening.result?.label || label,
@@ -1259,12 +1266,14 @@ function handleLiveData(payload) {
   const shankPitch = payload.sensors?.imu?.shank_pitch ?? null;
   const shankRoll  = payload.sensors?.imu?.shank_roll  ?? null;
   const shankYaw   = payload.sensors?.imu?.shank_yaw   ?? null;
+  const angleRef   = payload.angle_ref ?? payload.sensors?.flex?.angle_ref ?? 0;
   updateKnee3D(
     flexAngle, jointTemp, crepitus, imuGyro,
     pitch, roll, yaw,
     thighDeg, shankDeg,
     thighPitch, thighRoll, thighYaw,
-    shankPitch, shankRoll, shankYaw
+    shankPitch, shankRoll, shankYaw,
+    angleRef
   );
 
   // 5. Update Multi-Sensor Radar
@@ -1321,9 +1330,16 @@ function updateKPICards(p) {
 
   // ROM / Flex Angle
   const rom = flex.flex_angle_deg ?? 0;
+  const isStand180 = (p.angle_ref === 180 || flex.angle_ref === 180 || rom > 142);
+  const bendVal = isStand180 ? Math.max(0, 180 - rom) : rom;
   setText('kv-rom', `${Math.round(rom)}°`);
-  setText('kd-rom', flex.flex_stiffness > 0.05 ? `Stiffness Index: ${(flex.flex_stiffness ?? 0).toFixed(2)}` : 'Normal Joint Flexion');
-  setBar('kb-rom', (rom / 140) * 100);
+  if (isStand180) {
+    setText('kd-rom', rom >= 172 ? 'Standing Straight (180° Ref)' : `Bend: ${Math.round(bendVal)}° · ROM: ${Math.round(imu.gyro_range_deg ?? 0)}°`);
+    setBar('kb-rom', (rom / 180) * 100);
+  } else {
+    setText('kd-rom', flex.flex_stiffness > 0.05 ? `Stiffness Index: ${(flex.flex_stiffness ?? 0).toFixed(2)}` : 'Normal Joint Flexion');
+    setBar('kb-rom', (rom / 140) * 100);
+  }
 
   // Gait Symmetry / Activity
   const isMoving = imu.is_moving ?? (imu.cadence_spm > 15 || imu.gyro_range_deg > 10);
@@ -1366,9 +1382,16 @@ function updateSeniorCard(p) {
   setText('senior-vital-bend', `${Math.round(rom)}°`);
   const bendTag = document.getElementById('senior-vital-bend-tag');
   if (bendTag) {
-    if (rom >= 90) { bendTag.textContent = 'Good Range'; bendTag.className = 'senior-vital-tag good'; }
-    else if (rom >= 60) { bendTag.textContent = 'Mild Stiffness'; bendTag.className = 'senior-vital-tag warn'; }
-    else { bendTag.textContent = rom === 0 ? 'Straight / 0°' : 'Restricted'; bendTag.className = rom === 0 ? 'senior-vital-tag good' : 'senior-vital-tag alert'; }
+    const isStand180 = (p.angle_ref === 180 || flex.angle_ref === 180 || rom > 142);
+    if (isStand180) {
+      if (rom >= 170) { bendTag.textContent = 'Standing Straight (180°)'; bendTag.className = 'senior-vital-tag good'; }
+      else if (rom >= 110) { bendTag.textContent = `Active Walk (${Math.round(180 - rom)}° Bend)`; bendTag.className = 'senior-vital-tag good'; }
+      else { bendTag.textContent = `Deep Flex (${Math.round(180 - rom)}° Bend)`; bendTag.className = 'senior-vital-tag good'; }
+    } else {
+      if (rom >= 90) { bendTag.textContent = 'Good Range'; bendTag.className = 'senior-vital-tag good'; }
+      else if (rom >= 60) { bendTag.textContent = 'Mild Stiffness'; bendTag.className = 'senior-vital-tag warn'; }
+      else { bendTag.textContent = rom === 0 ? 'Straight / 0°' : 'Restricted'; bendTag.className = rom === 0 ? 'senior-vital-tag good' : 'senior-vital-tag alert'; }
+    }
   }
 
   const balTag = document.getElementById('senior-vital-bal-tag');
@@ -1484,7 +1507,7 @@ function updateSensorCards(p) {
   setText('sv-mode',    state.bleDevice ? 'BLE Active' : (state.serialPort ? 'USB Serial' : 'Disconnected'));
   setText('sv-rate',    p.battery_pct ? `${p.battery_pct}%` : 'USB');
   setText('ss-esp',     '● Streaming Live');
-  setText('ss-mic',     mic.mic_ok ? '● Active' : '○ Silent');
+  setText('ss-mic',     mic.mic_ok ? ((mic.crepitus_score > 0 || mic.audio_rms > 0) ? '● Crack Detected' : '● Crack-Only Armed') : '○ Check I2S');
 }
 
 // ── CLINICAL MOVEMENT SCREENING STATE MACHINE ─────────────────
@@ -1716,9 +1739,11 @@ function computeLocalScreeningScore(samples) {
   const asymVals = samples.map(s => s.temp_asymmetry ?? s.sensors?.temperature?.temp_asymmetry ?? 0.1);
   const symVals  = samples.map(s => s.step_symmetry ?? s.sensors?.imu?.step_symmetry ?? 0.92);
 
-  const maxFlex = Math.max(...flexVals, 90);
-  const minFlex = Math.min(...flexVals, 20);
-  const activeRom = maxFlex - minFlex;
+  const maxFlex = flexVals.length ? Math.max(...flexVals) : 180;
+  const minFlex = flexVals.length ? Math.min(...flexVals) : 180;
+  const romVals = samples.map(s => s.rom_deg ?? s.gyro_range_deg ?? 0);
+  const measuredRom = romVals.length ? Math.max(...romVals) : 0;
+  const activeRom = flexVals.length >= 4 ? Math.max(maxFlex - minFlex, measuredRom) : (measuredRom || 60);
 
   const meanCrep = crepVals.reduce((a, b) => a + b, 0) / crepVals.length;
   const burstCount = crepVals.filter(c => c > 0.35).length;
@@ -1984,11 +2009,11 @@ function initCharts() {
     data: {
       labels: [],
       datasets: [
-        { label: 'Knee Flexion (°)', data: [], borderColor: currentPalette.primary, borderWidth: 2, tension: 0.3, pointRadius: 0 },
+        { label: 'Knee Angle (°)', data: [], borderColor: currentPalette.primary, borderWidth: 2, tension: 0.3, pointRadius: 0 },
         { label: 'Joint Stiffness (0–100%)', data: [], borderColor: currentPalette.accent, borderWidth: 1.5, pointRadius: 0 },
       ]
     },
-    options: chartOpts('Degrees / %', 0, 140)
+    options: chartOpts('Degrees / %', 0, 190)
   });
 
   // Radar Chart
@@ -2826,9 +2851,9 @@ function updateSpectrogramHUD(freqArray, isBurst, crepScore, nyquistOverride) {
     if (i >= 14 && i <= 40) crepBandEnergy += v;
   }
 
-  const domFreq = Math.round((maxIdx / freqArray.length) * nyquist);
+  const domFreq = maxVal > 0 ? Math.round((maxIdx / freqArray.length) * nyquist) : 0;
   const crepPct = totalEnergy > 0 ? Math.round((crepBandEnergy / totalEnergy) * 100) : 0;
-  const peakDb = Math.round(20 * Math.log10((maxVal || 1) / 255));
+  const peakDb = maxVal > 0 ? Math.round(20 * Math.log10(maxVal / 255)) : -90;
 
   setText('spec-dom-freq', `${domFreq} Hz`);
   setText('spec-crep-energy', `${crepPct}%`);
@@ -2970,12 +2995,13 @@ async function toggleESP32BleSpectrogram() {
         slice[i] = Math.round(rawBins[lowIdx] * (1 - frac) + rawBins[highIdx] * frac);
       }
 
-      // Check for crepitus bursts in 300-800Hz region (bins ~3 to 8)
-      let crepEnergy = 0;
-      for (let b = 3; b <= 8 && b < rawBins.length; b++) {
+      // Check for crack/snap bursts in 400Hz-7kHz region (bins 4 to 15)
+      let crepEnergy = 0, maxBin = 0;
+      for (let b = 4; b < rawBins.length; b++) {
         crepEnergy += rawBins[b];
+        if (rawBins[b] > maxBin) maxBin = rawBins[b];
       }
-      const isBurst = (crepEnergy > 400);
+      const isBurst = (maxBin > 85 || crepEnergy > 240);
 
       drawWaterfallSlice(slice);
       updateSpectrogramHUD(slice, isBurst, isBurst ? 0.75 : 0.05, 8000);

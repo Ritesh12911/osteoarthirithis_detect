@@ -48,22 +48,36 @@
 #include <BLE2902.h>
 #include <math.h>
 
-#define FW_VERSION "4.0"
+#define FW_VERSION "4.1"
 
 // ---- Types are declared first: Arduino auto-generates function prototypes
 // ---- above all code, so any type used in a function signature must precede them.
 struct Imu {
   uint8_t addr = 0;
-  bool ok = false, init = false;
+  bool ok = false, init = false, zeroed = false;
   uint8_t fails = 0;
   float ax = 0, ay = 0, az = 0;                    // g
   float gx = 0, gy = 0, gz = 0;                    // deg/s (bias removed)
   float gbx = 0, gby = 0, gbz = 0;
-  float theta = 0;                                 // sagittal angle, deg
+  // 3D tracked unit World-UP vector in sensor body frame (100 Hz gyro + accel fusion)
+  float ux = 0, uy = 1, uz = 0;
+  // Standing 180-deg reference triad in sensor body frame: U0 (Up), F0 (Forward), H0 (Hinge Left-Right)
+  float u0x = 0, u0y = 1, u0z = 0;
+  float f0x = 0, f0y = 0, f0z = 1;
+  float h0x = 1, h0y = 0, h0z = 0;
+  float zSign = 1.0f;                              // +1 chip facing out/anterior, -1 chip facing in/posterior
+  float theta = 0;                                 // sagittal tilt from standing vertical, deg (+ forward, - back)
+  float omegaSag = 0;                              // sagittal angular rate around H0 (deg/s)
   float pitch = 0, roll = 0, yaw = 0;
   uint32_t lastTry = 0;
 };
-struct AudioOut { float rms, dbfs, domHz, bandE; uint16_t events5s; uint8_t bins[16]; };
+struct ImuCal {
+  uint32_t magic;
+  float tZ, sZ;
+  float tu0[3], tf0[3], th0[3];
+  float su0[3], sf0[3], sh0[3];
+};
+struct AudioOut { float rms, dbfs, domHz, bandE; uint16_t events5s; uint32_t totalCracks; uint8_t bins[16]; };
 
 // ------------------------------- PINS ---------------------------------------
 #define PIN_I2S_BCLK 1
@@ -83,6 +97,9 @@ struct AudioOut { float rms, dbfs, domHz, bandE; uint16_t events5s; uint8_t bins
 // ------------------------------ TUNING --------------------------------------
 #define IMU_THIGH_ADDR   0x68
 #define IMU_SHANK_ADDR   0x69          // pod with AD0 tied to 3V3
+#define IMU_THIGH_Z_SIGN  1.0f         // thigh pod chip side faces OUTWARD (anterior) in top case
+#define IMU_SHANK_Z_SIGN -1.0f         // shank pod chip side faces INWARD (into shin) on lower strap
+#define ANGLE_REF_STAND   180.0f       // standing straight initial leg posture = 180.0 deg
 #define I2C_HZ           200000
 #define IMU_PERIOD_US    10000         // 100 Hz fusion loop
 #define COMP_ALPHA       0.98f
@@ -94,7 +111,7 @@ struct AudioOut { float rms, dbfs, domHz, bandE; uint16_t events5s; uint8_t bins
 #define ROM_WINDOW_S     10
 #define I2S_RATE         16000
 #define AUDIO_FRAME      512           // 32 ms, 31.25 Hz resolution
-#define NET_JSON_MAX     768
+#define NET_JSON_MAX     1024
 #define WIFI_RETRY_MS    20000
 #define MAX_CAL          16
 #define AC_BINS          13            // auto-cal: 10 deg bins, 0..130
@@ -153,6 +170,7 @@ static bool verboseJson = true;
 static uint32_t sampleIdx = 0;
 
 static const float RAD2DEG = 57.2957795f;
+static const float DEG2RAD = 0.0174532925f;
 static inline float r2(float v) { return isfinite(v) ? roundf(v * 100.0f) / 100.0f : 0.0f; }
 static inline float wrap180(float a) { while (a > 180.0f) a -= 360.0f; while (a < -180.0f) a += 360.0f; return a; }
 
@@ -161,6 +179,8 @@ static volatile float g_risk = -1.0f;         // last backend risk score (0..1)
 static char g_label[20] = "";
 static float flexOhmEma = 0;
 static float flexBaseOhm = 12000.0f;
+static float romBuf[ROM_WINDOW_S * 10]; static uint16_t romIdx = 0, romCount = 0;
+static float stiffness = 0;
 
 // ------------------------------- NVS ----------------------------------------
 static void nvsPutStr(const char *k, const String &v) { prefs.begin("oa", false); prefs.putString(k, v); prefs.end(); }
@@ -289,48 +309,166 @@ static void imuCalibGyro(Imu &m) {                 // sensor must be still ~0.8 
   }
 }
 
-// Complementary filter on the sagittal-plane angle. Sensor Z must be the knee
-// flexion axis (module flat on the lateral side of the limb, Z pointing out).
+static void imuNormVec(float &x, float &y, float &z) {
+  float l = sqrtf(x * x + y * y + z * z);
+  if (l > 1e-5f) { x /= l; y /= l; z /= l; }
+}
+
+// Build orthonormal standing 180-deg reference triad (U0 = Up along leg, F0 = Anterior Forward, H0 = Hinge axis)
+// Works cleanly regardless of arbitrary in-plane rotation or slant of the two mounted MPU-6050 boards!
+static bool imuSetStandingRef(Imu &m, float ux, float uy, float uz) {
+  float l = sqrtf(ux * ux + uy * uy + uz * uz);
+  if (l < 0.2f) return false;
+  m.u0x = ux / l; m.u0y = uy / l; m.u0z = uz / l;
+
+  // Sensor Z points anteriorly (+1 for Thigh chip-out, -1 for Shank chip-in per brace mounting).
+  // Project sensor normal (0, 0, zSign) perpendicular to World UP (U0) -> Anterior Forward (F0).
+  float nz = m.zSign;
+  float dotNU = nz * m.u0z;
+  float fx = -dotNU * m.u0x;
+  float fy = -dotNU * m.u0y;
+  float fz = nz - dotNU * m.u0z;
+  float fl = sqrtf(fx * fx + fy * fy + fz * fz);
+  bool uprightOk = (fl >= 0.25f);
+  if (!uprightOk) {
+    // Fallback if booted while flat on a table (Z near vertical) so vector math stays non-singular
+    float ax = (fabsf(m.u0x) < 0.8f) ? 1.0f : 0.0f;
+    float ay = (fabsf(m.u0x) < 0.8f) ? 0.0f : 1.0f;
+    float d = ax * m.u0x + ay * m.u0y;
+    fx = ax - d * m.u0x; fy = ay - d * m.u0y; fz = -d * m.u0z;
+    fl = sqrtf(fx * fx + fy * fy + fz * fz);
+  }
+  m.f0x = fx / fl; m.f0y = fy / fl; m.f0z = fz / fl;
+
+  // H0 = U0 x F0 (sagittal knee flexion hinge axis)
+  m.h0x = m.u0y * m.f0z - m.u0z * m.f0y;
+  m.h0y = m.u0z * m.f0x - m.u0x * m.f0z;
+  m.h0z = m.u0x * m.f0y - m.u0y * m.f0x;
+  imuNormVec(m.h0x, m.h0y, m.h0z);
+
+  m.ux = m.u0x; m.uy = m.u0y; m.uz = m.u0z;
+  m.theta = 0.0f; m.pitch = 0.0f; m.roll = 0.0f; m.yaw = 0.0f;
+  m.zeroed = true;
+  return uprightOk;
+}
+
+// 100 Hz 3D Complementary Gravity-Vector Filter: updates tracked World-UP vector `u`
+// in body frame via u_pred = u - (omega x u)*dt, fused with normalized accelerometer.
 static void imuUpdate(Imu &m, float dt) {
   float mag = sqrtf(m.ax * m.ax + m.ay * m.ay + m.az * m.az);
-  float acc = atan2f(m.ay, m.ax) * RAD2DEG;
-  if (!m.init) { m.theta = acc; m.init = true; }
-  else {
-    float pred = wrap180(m.theta - m.gz * dt);
-    float k = (fabsf(mag - 1.0f) < 0.20f) ? (1.0f - COMP_ALPHA) : 0.0f;   // ignore accel when accelerating hard
-    m.theta = wrap180(pred + k * wrap180(acc - pred));
+  float axn = m.ax, ayn = m.ay, azn = m.az;
+  if (mag > 0.2f) { axn /= mag; ayn /= mag; azn /= mag; }
+
+  if (!m.init) {
+    m.init = true;
+    if (!m.zeroed) {
+      imuSetStandingRef(m, axn, ayn, azn);
+    } else {
+      m.ux = axn; m.uy = ayn; m.uz = azn;
+    }
+  } else {
+    float wx = m.gx * DEG2RAD, wy = m.gy * DEG2RAD, wz = m.gz * DEG2RAD;
+    float cx = wy * m.uz - wz * m.uy;
+    float cy = wz * m.ux - wx * m.uz;
+    float cz = wx * m.uy - wy * m.ux;
+    float ux = m.ux - cx * dt;
+    float uy = m.uy - cy * dt;
+    float uz = m.uz - cz * dt;
+    imuNormVec(ux, uy, uz);
+
+    float k = (fabsf(mag - 1.0f) < 0.18f && mag > 0.2f) ? (1.0f - COMP_ALPHA) : 0.0f;
+    if (k > 0.0f) {
+      ux += k * (axn - ux);
+      uy += k * (ayn - uy);
+      uz += k * (azn - uz);
+      imuNormVec(ux, uy, uz);
+    }
+    m.ux = ux; m.uy = uy; m.uz = uz;
   }
-  float p = atan2f(-m.ax, sqrtf(m.ay * m.ay + m.az * m.az)) * RAD2DEG;
-  float r = atan2f(m.ay, m.az) * RAD2DEG;
-  m.pitch += 0.2f * (p - m.pitch);
-  m.roll = wrap180(m.roll + 0.2f * wrap180(r - m.roll));
-  m.yaw = wrap180(m.yaw + m.gz * dt);              // drifts: MPU6050 has no magnetometer
+
+  float uDotU = m.ux * m.u0x + m.uy * m.u0y + m.uz * m.u0z;
+  float uDotF = m.ux * m.f0x + m.uy * m.f0y + m.uz * m.f0z;
+  float uDotH = m.ux * m.h0x + m.uy * m.h0y + m.uz * m.h0z;
+
+  m.theta = atan2f(uDotF, uDotU) * RAD2DEG;        // + forward swing, - backward bend
+  m.roll  = atan2f(uDotH, uDotU) * RAD2DEG;        // frontal lateral varus/valgus tilt
+  m.pitch = m.theta;
+  m.yaw   = wrap180(m.yaw + (m.gx * m.u0x + m.gy * m.u0y + m.gz * m.u0z) * dt);
+  m.omegaSag = m.gx * m.h0x + m.gy * m.h0y + m.gz * m.h0z;
 }
 
 // ============================ KNEE ANGLE / GAIT ==============================
+#define IMUCAL_MAGIC 0x4A533138UL
 static float kneeRawZero = 0;
-static int   kneeSignDir = 0;                      // 0 = not yet learned
-static float g_kneeImu = 0;
+static int   kneeSignDir = 1;                      // +1 flexion = thetaT - thetaS
+static float g_kneeImu = ANGLE_REF_STAND;          // 180.0 deg = straight standing
 static bool  g_kneeImuValid = false;
-
-static void zeroKnee() {
-  Imu *prim = imuT.ok ? &imuT : (imuS.ok ? &imuS : nullptr);
-  if (imuT.ok && imuS.ok) {
-    kneeRawZero = wrap180(imuT.theta - imuS.theta);
-    imuT.yaw = imuS.yaw = 0;
-  } else if (prim) {
-    kneeRawZero = prim->theta;
-    prim->yaw = 0;
-  }
-  if (flexOhmEma > 1000.0f) flexBaseOhm = flexOhmEma;
-  nvsPutFloat("kz", kneeRawZero);
-  Serial.printf("[CAL] Knee zero stored (raw %.1f, thigh %.1f, shank %.1f, flexBase %.0f ohm). Leg straight.\n",
-                kneeRawZero, imuT.theta, imuS.theta, flexBaseOhm);
-}
 
 static float strideMs[8]; static uint8_t strideN = 0;
 static uint32_t lastSwingMs = 0;
 static float accMean[3] = {0, 0, 0}; static double accSq[3] = {0, 0, 0}; static uint32_t accN = 0;
+
+static void imuSaveCal() {
+  ImuCal c;
+  c.magic = IMUCAL_MAGIC;
+  c.tZ = imuT.zSign; c.sZ = imuS.zSign;
+  c.tu0[0] = imuT.u0x; c.tu0[1] = imuT.u0y; c.tu0[2] = imuT.u0z;
+  c.tf0[0] = imuT.f0x; c.tf0[1] = imuT.f0y; c.tf0[2] = imuT.f0z;
+  c.th0[0] = imuT.h0x; c.th0[1] = imuT.h0y; c.th0[2] = imuT.h0z;
+  c.su0[0] = imuS.u0x; c.su0[1] = imuS.u0y; c.su0[2] = imuS.u0z;
+  c.sf0[0] = imuS.f0x; c.sf0[1] = imuS.f0y; c.sf0[2] = imuS.f0z;
+  c.sh0[0] = imuS.h0x; c.sh0[1] = imuS.h0y; c.sh0[2] = imuS.h0z;
+  prefs.begin("oa", false);
+  prefs.putBytes("imucal3", &c, sizeof(c));
+  prefs.end();
+}
+
+static bool imuLoadCal() {
+  ImuCal c;
+  prefs.begin("oa", true);
+  size_t len = prefs.getBytesLength("imucal3");
+  if (len == sizeof(c)) prefs.getBytes("imucal3", &c, sizeof(c));
+  prefs.end();
+  if (len != sizeof(c) || c.magic != IMUCAL_MAGIC) return false;
+  imuT.zSign = (c.tZ < 0) ? -1.0f : 1.0f;
+  imuS.zSign = (c.sZ < 0) ? -1.0f : 1.0f;
+  imuT.u0x = c.tu0[0]; imuT.u0y = c.tu0[1]; imuT.u0z = c.tu0[2];
+  imuT.f0x = c.tf0[0]; imuT.f0y = c.tf0[1]; imuT.f0z = c.tf0[2];
+  imuT.h0x = c.th0[0]; imuT.h0y = c.th0[1]; imuT.h0z = c.th0[2];
+  imuS.u0x = c.su0[0]; imuS.u0y = c.su0[1]; imuS.u0z = c.su0[2];
+  imuS.f0x = c.sf0[0]; imuS.f0y = c.sf0[1]; imuS.f0z = c.sf0[2];
+  imuS.h0x = c.sh0[0]; imuS.h0y = c.sh0[1]; imuS.h0z = c.sh0[2];
+  imuT.zeroed = true;
+  imuS.zeroed = true;
+  return true;
+}
+
+static void zeroKneeInternal(bool saveNvs) {
+  bool okT = true, okS = true;
+  if (imuT.ok) {
+    if (imuReadRaw(imuT)) okT = imuSetStandingRef(imuT, imuT.ax, imuT.ay, imuT.az);
+    else okT = imuSetStandingRef(imuT, imuT.ux, imuT.uy, imuT.uz);
+    imuT.init = true;
+  }
+  if (imuS.ok) {
+    if (imuReadRaw(imuS)) okS = imuSetStandingRef(imuS, imuS.ax, imuS.ay, imuS.az);
+    else okS = imuSetStandingRef(imuS, imuS.ux, imuS.uy, imuS.uz);
+    imuS.init = true;
+  }
+  g_kneeImu = ANGLE_REF_STAND;
+  g_kneeImuValid = (imuT.ok || imuS.ok);
+  romCount = 0; romIdx = 0; strideN = 0;
+  if (flexOhmEma > 1000.0f) flexBaseOhm = flexOhmEma;
+  if (saveNvs || (okT && okS)) {
+    imuSaveCal();
+    Serial.printf("[CAL] Initial standing position marked & saved as 180.0 deg! (thigh %.1f, shank %.1f)%s\n",
+                  imuT.theta, imuS.theta, (!okT || !okS) ? " [Warn: brace flat? Stand upright & press 'zero']" : "");
+  } else {
+    Serial.println("[CAL] Booted while flat on table -> temporary 180 ref set. Wear brace standing upright and press button / type 'zero' to mark true 180 deg!");
+  }
+}
+
+static void zeroKnee() { zeroKneeInternal(true); }
 
 static void gaitUpdate(float wAbs, float hi, float lo, uint32_t now) {
   static bool inSwing = false;
@@ -433,7 +571,7 @@ static void acFinish(bool ok) {
   }
 }
 static void acSample() {
-  float deg = constrain(g_kneeImu, 0.0f, 129.9f);
+  float deg = constrain(ANGLE_REF_STAND - g_kneeImu, 0.0f, 129.9f);
   int b = (int)(deg / 10.0f);
   float o = flexMvToOhm(flexReadMv());
   acSumO[b] += o; acSumD[b] += deg; acCnt[b]++;
@@ -461,9 +599,18 @@ static void tempService() {
 }
 
 // ================================ AUDIO ======================================
+// Crack-only acoustic detector (INMP441 I2S @ 16 kHz, 512-sample frame, 256-sample 16ms hop):
+// Captures ONLY sharp impulsive crack/snap transients (finger snaps, dry joint crepitus)
+// and completely ignores voice/speech, music, fan/AC hum, footsteps, and cloth rubbing.
+#define AUDIO_HOP 256                 // 16 ms hop (50% overlap -> gap-free center window)
 static const float FFT_FREQS[16] = {60, 120, 200, 300, 400, 500, 600, 700, 800, 1000, 1200, 1600, 2000, 3000, 5000, 7000};
-static AudioOut g_audio = {0, -120, 0, 0, 0, {0}};
+static AudioOut g_audio = {0, -85.0f, 0, 0, 0, 0, {0}};
 static portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
+
+static volatile float g_crackMinPeak  = 0.015f; // min 500Hz+ peak impulse (filtered)
+static volatile float g_crackMinSnr   = 6.0f;   // min ratio over quiet sub-block floor
+static volatile float g_crackMinCrest = 3.8f;   // min peak / RMS ratio within 32ms frame
+static volatile float g_crackMinSharp = 4.0f;   // min max-2ms-block / median-2ms-block ratio
 
 static bool setupI2S() {
   i2s_config_t cfg; memset(&cfg, 0, sizeof(cfg));
@@ -474,7 +621,7 @@ static bool setupI2S() {
   cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
   cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
   cfg.dma_buf_count = 6;
-  cfg.dma_buf_len = 256;
+  cfg.dma_buf_len = AUDIO_HOP;
   cfg.use_apll = false;
   i2s_pin_config_t pins; memset(&pins, 0, sizeof(pins));
   pins.mck_io_num = I2S_PIN_NO_CHANGE;
@@ -488,61 +635,235 @@ static bool setupI2S() {
   return true;
 }
 
-// Continuous capture + analysis (own task, so nothing else can starve the DMA).
+// Continuous capture + crack-only transient classifier (runs on Core 1 so DMA never starves).
 static void audioTask(void *) {
-  static int32_t raw[AUDIO_FRAME];
-  static float frame[AUDIO_FRAME], hann[AUDIO_FRAME];
+  static int32_t hopRaw[AUDIO_HOP];
+  static float frameRaw[AUDIO_FRAME] = {0}, frameHp[AUDIO_FRAME] = {0}, hann[AUDIO_FRAME];
+  static float subRawRms[16] = {0}, subHpRms[16] = {0};
   float coeff[16], hannSum = 0;
-  for (int i = 0; i < AUDIO_FRAME; i++) { hann[i] = 0.5f * (1.0f - cosf(2.0f * (float)M_PI * i / (AUDIO_FRAME - 1))); hannSum += hann[i]; }
+  for (int i = 0; i < AUDIO_FRAME; i++) {
+    hann[i] = 0.5f * (1.0f - cosf(2.0f * (float)M_PI * i / (AUDIO_FRAME - 1)));
+    hannSum += hann[i];
+  }
   for (int b = 0; b < 16; b++) coeff[b] = 2.0f * cosf(2.0f * (float)M_PI * FFT_FREQS[b] / I2S_RATE);
 
-  float dcX = 0, dcY = 0, rmsEma = 0, floorE = 1e-4f, spec[16] = {0};
-  uint32_t lastEvt = 0, evt[32] = {0}; uint8_t evtIdx = 0;
+  // 2nd-order Butterworth High-Pass Filter (fc = 500 Hz @ fs = 16 kHz)
+  // Attenuates <400Hz hum, footsteps, breath pops, handling bumps, and voice fundamentals
+  const float hp_b0 =  0.87033078f, hp_b1 = -1.74066156f, hp_b2 = 0.87033078f;
+  const float hp_a1 = -1.72377613f, hp_a2 =  0.75754695f;
+  float hx1 = 0, hx2 = 0, hy1 = 0, hy2 = 0;
+
+  float dcX = 0, dcY = 0;
+  float noiseHpFloor  = 0.0003f;
+  float noiseRawFloor = 0.0005f;
+
+  // Pending 2-hop (32ms) decay verification state machine: eliminates sustained speech/rubbing edges
+  bool     pendingCrack = false;
+  int      pendingWait  = 0;
+  uint32_t pendingTime  = 0;
+  float    pendingHpPeak = 0, pendingHpRms = 0, pendingRawRms = 0;
+  float    pendingDomHz  = 0, pendingCrackE = 0;
+  uint8_t  pendingBins[16] = {0};
+
+  // Verified crack hold latch (holds spike telemetry briefly so 500ms telemetry sees it cleanly)
+  uint32_t crackHoldUntil = 0;
+  float    heldRms = 0, heldDbfs = -85.0f, heldDomHz = 0, heldBandE = 0;
+  uint8_t  heldBins[16] = {0};
+
+  uint32_t sustainedCooldownUntil = 0;
+  uint32_t lastEvt = 0, evt[32] = {0}, totalCracks = 0;
+  uint8_t  evtIdx = 0;
+
+  const int N_SUB = 16;
+  const int SUB_LEN = AUDIO_FRAME / N_SUB; // 32 samples = 2 ms
+  const int HALF_SUB = 8;                  // 8 sub-blocks per 256-sample hop
 
   for (;;) {
     size_t br = 0;
-    esp_err_t e = i2s_read(I2S_NUM_0, raw, sizeof(raw), &br, pdMS_TO_TICKS(100));
-    if (e != ESP_OK || br < sizeof(raw)) { vTaskDelay(1); continue; }
+    esp_err_t e = i2s_read(I2S_NUM_0, hopRaw, sizeof(hopRaw), &br, pdMS_TO_TICKS(100));
+    if (e != ESP_OK || br < sizeof(hopRaw)) { vTaskDelay(1); continue; }
 
-    double sumSq = 0;
+    // Shift previous 256 samples left to keep 50% overlap (gap-free center windowing)
+    memmove(frameRaw,  frameRaw  + AUDIO_HOP, AUDIO_HOP * sizeof(float));
+    memmove(frameHp,   frameHp   + AUDIO_HOP, AUDIO_HOP * sizeof(float));
+    memmove(subRawRms, subRawRms + HALF_SUB,  HALF_SUB  * sizeof(float));
+    memmove(subHpRms,  subHpRms  + HALF_SUB,  HALF_SUB  * sizeof(float));
+
+    for (int s = 0; s < HALF_SUB; s++) {
+      double sRawSq = 0, sHpSq = 0;
+      int dstBase = AUDIO_HOP + s * SUB_LEN;
+      int srcBase = s * SUB_LEN;
+      for (int j = 0; j < SUB_LEN; j++) {
+        float x = (float)(hopRaw[srcBase + j] >> 8) / 8388608.0f; // 24-bit signed -> +-1.0
+        float y = x - dcX + 0.995f * dcY;                          // DC blocker
+        dcX = x; dcY = y;
+        frameRaw[dstBase + j] = y;
+
+        float yh = hp_b0 * y + hp_b1 * hx1 + hp_b2 * hx2 - hp_a1 * hy1 - hp_a2 * hy2;
+        hx2 = hx1; hx1 = y;
+        hy2 = hy1; hy1 = yh;
+        frameHp[dstBase + j] = yh;
+
+        sRawSq += (double)y * y;
+        sHpSq  += (double)yh * yh;
+      }
+      subRawRms[HALF_SUB + s] = sqrtf((float)(sRawSq / SUB_LEN));
+      subHpRms[HALF_SUB + s]  = sqrtf((float)(sHpSq / SUB_LEN));
+    }
+
+    // Frame-level HPF & raw statistics
+    double hpSumSq = 0, rawSumSq = 0;
+    float hpPeak = 0;
+    int   hpPeakIdx = 0;
     for (int i = 0; i < AUDIO_FRAME; i++) {
-      float x = (float)(raw[i] >> 8) / 8388608.0f;           // 24-bit signed -> +-1.0
-      float y = x - dcX + 0.995f * dcY;                      // DC blocker (INMP441 has offset)
-      dcX = x; dcY = y; frame[i] = y; sumSq += (double)y * y;
+      float yh = frameHp[i], ay = fabsf(yh);
+      if (ay > hpPeak) { hpPeak = ay; hpPeakIdx = i; }
+      hpSumSq  += (double)yh * yh;
+      rawSumSq += (double)frameRaw[i] * frameRaw[i];
     }
-    float rms = sqrtf((float)(sumSq / AUDIO_FRAME));
-    rmsEma += 0.1f * (rms - rmsEma);
+    float hpRms  = sqrtf((float)(hpSumSq  / AUDIO_FRAME));
+    float rawRms = sqrtf((float)(rawSumSq / AUDIO_FRAME));
 
-    float amp[16], bandSq = 0;
-    for (int b = 0; b < 16; b++) {
+    // Sub-block profile across all 16 x 2ms slices
+    float sortedHp[16], sortedRaw[16];
+    float maxSubHp = 0, tailHpRms = 0, tailRawRms = 0;
+    int   maxSubIdx = 0;
+    for (int s = 0; s < N_SUB; s++) {
+      sortedHp[s]  = subHpRms[s];
+      sortedRaw[s] = subRawRms[s];
+      if (subHpRms[s] > maxSubHp) { maxSubHp = subHpRms[s]; maxSubIdx = s; }
+      if (s >= 8) { tailHpRms += subHpRms[s]; tailRawRms += subRawRms[s]; } // trailing 16 ms
+    }
+    tailHpRms  /= 8.0f;
+    tailRawRms /= 8.0f;
+
+    for (int i = 1; i < N_SUB; i++) {
+      float kh = sortedHp[i], kr = sortedRaw[i];
+      int j = i - 1;
+      while (j >= 0 && sortedHp[j] > kh) { sortedHp[j + 1] = sortedHp[j]; j--; }
+      sortedHp[j + 1] = kh;
+      j = i - 1;
+      while (j >= 0 && sortedRaw[j] > kr) { sortedRaw[j + 1] = sortedRaw[j]; j--; }
+      sortedRaw[j + 1] = kr;
+    }
+    float medSubHp  = 0.5f * (sortedHp[6] + sortedHp[7]);
+    float medSubRaw = 0.5f * (sortedRaw[6] + sortedRaw[7]);
+
+    int activeBlocks = 0;
+    float blockThresh = fmaxf(maxSubHp * 0.25f, noiseHpFloor * 3.0f);
+    for (int s = 0; s < N_SUB; s++) if (subHpRms[s] > blockThresh) activeBlocks++;
+
+    float crest      = hpPeak / (hpRms + 1e-6f);
+    float sharpRatio = maxSubHp / (medSubHp + 1e-5f);
+    // Ratio of 500Hz+ HPF energy to raw full-band energy right inside the 2ms peak slice:
+    // cleanly rejects low-frequency thuds, footsteps & breath pops without DC-droop artifacts
+    float hfRatio    = subHpRms[maxSubIdx] / (subRawRms[maxSubIdx] + 1e-6f);
+
+    // Goertzel spectrum on 500Hz HPF frame across crack frequencies (400 Hz .. 7 kHz)
+    float amp[16] = {0}, crackSq = 0;
+    for (int b = 4; b < 16; b++) {
       float s1 = 0, s2 = 0;
-      for (int i = 0; i < AUDIO_FRAME; i++) { float s0 = frame[i] * hann[i] + coeff[b] * s1 - s2; s2 = s1; s1 = s0; }
+      for (int i = 0; i < AUDIO_FRAME; i++) {
+        float s0 = frameHp[i] * hann[i] + coeff[b] * s1 - s2;
+        s2 = s1; s1 = s0;
+      }
       float mag = sqrtf(fmaxf(s1 * s1 + s2 * s2 - coeff[b] * s1 * s2, 0.0f));
-      amp[b] = 2.0f * mag / hannSum;                         // ~ sine amplitude, full scale = 1.0
-      spec[b] += 0.2f * (amp[b] - spec[b]);
-      if (b >= 3 && b <= 12) bandSq += amp[b] * amp[b];      // 300 Hz .. 2 kHz
+      amp[b] = 2.0f * mag / hannSum;
+      crackSq += amp[b] * amp[b];
     }
-    float bandE = sqrtf(bandSq);
+    float crackE = sqrtf(crackSq);
 
-    // crepitus = short broadband bursts in 0.3-2 kHz or transient acoustic crack/click
+    int bestCrack = 9; // default 1 kHz
+    for (int b = 4; b < 16; b++) if (amp[b] > amp[bestCrack]) bestCrack = b;
+    float crackDomHz = FFT_FREQS[bestCrack];
+
     uint32_t now = millis();
-    bool burst = (bandE > floorE * 2.0f && bandE > 0.0003f) || (rms > 0.005f);
-    if (burst && (now - lastEvt) > 40) { lastEvt = now; evt[evtIdx++ & 31] = now; }
-    floorE += ((bandE < floorE * 2.0f) ? 0.02f : 0.001f) * (bandE - floorE);
-    floorE = fmaxf(floorE, 1e-5f);
+
+    // Detect continuous non-crack sounds (talking, rubbing, music, fan noise, footsteps)
+    bool isSustainedNoise = (hpRms > noiseHpFloor * 3.5f && (crest < 3.4f || activeBlocks >= 9))
+                         || (rawRms > noiseRawFloor * 4.5f && hpRms < rawRms * 0.35f && rawRms > 0.004f);
+
+    // 1. Resolve pending crack after 2 hops (32ms -> completely new post-impulse audio!)
+    if (pendingCrack) {
+      if (--pendingWait <= 0) {
+        pendingCrack = false;
+        bool sustainedFollowup =
+            (hpRms > pendingHpRms * 0.55f && crest < 3.5f && activeBlocks >= 8)
+         || (tailHpRms > pendingHpPeak * 0.15f && tailHpRms > noiseHpFloor * 5.0f && activeBlocks >= 7)
+         || (tailRawRms > pendingRawRms * 0.70f && tailRawRms > noiseRawFloor * 5.0f && tailRawRms > 0.004f);
+
+        if (sustainedFollowup) {
+          // Speech syllable / sustained rub / continuous sound -> reject!
+          sustainedCooldownUntil = now + 200;
+        } else {
+          // Isolated crisp impulse decayed rapidly -> CONFIRMED CRACK / SNAP!
+          if ((now - lastEvt) > 80) {
+            lastEvt = now;
+            evt[evtIdx++ & 31] = pendingTime;
+            totalCracks++;
+          }
+          heldRms   = fmaxf(pendingHpRms, pendingHpPeak * 0.25f);
+          heldDbfs  = 20.0f * log10f(heldRms + 1e-7f);
+          heldDomHz = pendingDomHz;
+          heldBandE = pendingCrackE;
+          memcpy(heldBins, pendingBins, sizeof(heldBins));
+          crackHoldUntil = now + 700;
+        }
+      }
+    }
+
+    // 2. Evaluate interior center [128..383] (gap-free tiling, full Hann gain >= 0.50)
+    if (isSustainedNoise) {
+      sustainedCooldownUntil = now + 180;
+    } else if (!pendingCrack && (int32_t)(now - sustainedCooldownUntil) > 0 && hpPeakIdx >= 128 && hpPeakIdx < 384) {
+      bool ampOk      = (hpPeak >= g_crackMinPeak) && (hpPeak >= noiseHpFloor * g_crackMinSnr);
+      bool impulseOk  = (crest >= g_crackMinCrest) && (sharpRatio >= g_crackMinSharp) && (activeBlocks >= 1 && activeBlocks <= 7);
+      bool spectrumOk = (hfRatio >= 0.60f) && (crackDomHz >= 400.0f);
+
+      if (ampOk && impulseOk && spectrumOk) {
+        pendingCrack  = true;
+        pendingWait   = 2;                         // wait 2 hops (32 ms) to verify fast impulse decay
+        pendingTime   = now;
+        pendingHpPeak = hpPeak;
+        pendingHpRms  = hpRms;
+        pendingRawRms = rawRms;
+        pendingDomHz  = crackDomHz;
+        pendingCrackE = crackE;
+        for (int b = 0; b < 16; b++) {
+          float bAmp = (b < 3) ? 0.0f : amp[b];   // suppress <300Hz bins on spectrogram
+          float db = 20.0f * log10f(bAmp + 1e-7f);
+          pendingBins[b] = (uint8_t)constrain((int)((db + 90.0f) * 255.0f / 60.0f), 0, 255);
+        }
+      }
+    }
+
+    // Smoothly track quiet room noise floors from median 2ms sub-block
+    if (!pendingCrack && activeBlocks <= 12) {
+      noiseHpFloor  += 0.03f * (medSubHp  - noiseHpFloor);
+      noiseRawFloor += 0.03f * (medSubRaw - noiseRawFloor);
+      noiseHpFloor   = constrain(noiseHpFloor,  0.00015f, 0.02f);
+      noiseRawFloor  = constrain(noiseRawFloor, 0.00020f, 0.05f);
+    }
 
     uint16_t ev5 = 0;
     for (int i = 0; i < 32; i++) if (evt[i] && (now - evt[i]) < 5000) ev5++;
 
-    int best = 2;
-    for (int b = 3; b < 16; b++) if (spec[b] > spec[best]) best = b;
-
+    // Gate output: report signal ONLY for verified cracks; ignore/zero all other sounds
     AudioOut o;
-    o.rms = rmsEma; o.dbfs = 20.0f * log10f(rmsEma + 1e-7f); o.domHz = FFT_FREQS[best];
-    o.bandE = bandE; o.events5s = ev5;
-    for (int b = 0; b < 16; b++) {
-      float db = 20.0f * log10f(spec[b] + 1e-7f);            // -90 dBFS .. -30 dBFS -> 0..255
-      o.bins[b] = (uint8_t)constrain((int)((db + 90.0f) * 255.0f / 60.0f), 0, 255);
+    o.events5s = ev5;
+    o.totalCracks = totalCracks;
+    if ((int32_t)(crackHoldUntil - now) > 0) {
+      o.rms   = heldRms;
+      o.dbfs  = heldDbfs;
+      o.domHz = heldDomHz;
+      o.bandE = heldBandE;
+      memcpy(o.bins, heldBins, sizeof(o.bins));
+    } else {
+      o.rms   = 0.0f;
+      o.dbfs  = -85.0f;
+      o.domHz = 0.0f;
+      o.bandE = 0.0f;
+      memset(o.bins, 0, sizeof(o.bins));
     }
     portENTER_CRITICAL(&audioMux); g_audio = o; portEXIT_CRITICAL(&audioMux);
   }
@@ -662,22 +983,23 @@ static void startBLE() {
 static void printStatus() {
   float mv = flexReadMv(), ohm = flexMvToOhm(mv);
   Serial.println("---------------- STATUS ----------------");
-  Serial.printf("Firmware       : v%s (Dual MPU-6050 Kinematic Chain)\n", FW_VERSION);
-  Serial.printf("IMU Thigh 0x68 : %s (theta %.1f deg, pitch %.1f, roll %.1f)\n", imuT.ok ? "OK" : "MISSING", imuT.theta, imuT.pitch, imuT.roll);
-  Serial.printf("IMU Shank 0x69 : %s (theta %.1f deg, pitch %.1f, roll %.1f)\n", imuS.ok ? "OK" : "MISSING", imuS.theta, imuS.pitch, imuS.roll);
+  Serial.printf("Firmware       : v%s (Dual MPU-6050 3D Kinematic Chain, Stand=180 deg)\n", FW_VERSION);
+  Serial.printf("IMU Thigh 0x68 : %s (tilt %.1f deg, roll %.1f, zSign %.0f)\n", imuT.ok ? "OK" : "MISSING", imuT.theta, imuT.roll, imuT.zSign);
+  Serial.printf("IMU Shank 0x69 : %s (tilt %.1f deg, roll %.1f, zSign %.0f)\n", imuS.ok ? "OK" : "MISSING", imuS.theta, imuS.roll, imuS.zSign);
   if (imuT.ok && imuS.ok) {
-    Serial.printf("Kinematic Mode : DUAL IMU ACTIVE (zero %.1f deg, sign %d)\n", kneeRawZero, kneeSignDir);
+    Serial.printf("Kinematic Mode : DUAL IMU 3D ACTIVE (Stand Ref=180.0 deg, sign %d)\n", kneeSignDir);
   } else if (imuT.ok || imuS.ok) {
     Serial.printf("Kinematic Mode : SINGLE IMU FALLBACK (0x%02X active)\n", imuT.ok ? 0x68 : 0x69);
   } else {
     Serial.printf("Kinematic Mode : NO IMU DETECTED (Check I2C SDA=8, SCL=9)\n");
   }
-  Serial.printf("Knee Angle     : %.1f deg %s\n", g_kneeImu, g_kneeImuValid ? "(Valid)" : "(Waiting for fix)");
+  Serial.printf("Knee Angle     : %.1f deg (Bend %.1f deg) %s\n", g_kneeImu, fmaxf(0.0f, ANGLE_REF_STAND - g_kneeImu), g_kneeImuValid ? "(Valid)" : "(Waiting for fix)");
   Serial.printf("Flex (Aux)     : %.0f mV  %.0f ohm  -> %.1f deg  (%s, %d pts)\n", mv, ohm,
                 flexAngleFromOhm(ohm), flexCalibrated() ? "calibrated" : "NOT calibrated", flexCal.n);
   Serial.printf("DS18B20        : %d sensor(s)  joint %.2f C  ambient %.2f C\n", dsCount, jointC, ambC);
   AudioOut a = audioSnapshot();
-  Serial.printf("Mic            : %s  level %.1f dBFS  dom %.0f Hz  events(5s) %u\n", i2sOK ? "OK" : "FAIL", a.dbfs, a.domHz, a.events5s);
+  Serial.printf("Mic (CrackOnly): %s  %s  level %.1f dBFS  dom %.0f Hz  cracks(5s) %u  total %lu\n",
+                i2sOK ? "OK" : "FAIL", (a.rms > 0.0f ? "CRACK" : "ARMED_QUIET"), a.dbfs, a.domHz, a.events5s, (unsigned long)a.totalCracks);
   Serial.printf("Battery        : %.2f V (%d%%)\n", vbat, batteryPct(vbat));
   Serial.printf("Wi-Fi          : %s  SSID '%s'  URL '%s'\n", WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "down", wifiSSID.c_str(), serverURL.c_str());
   Serial.printf("Patient        : %s / %s   BLE %s\n", patientId.c_str(), patientSide.c_str(), bleConnected ? "connected" : "idle");
@@ -686,11 +1008,13 @@ static void printStatus() {
 static void printHelp() {
   Serial.println(F("Commands:\n"
     "  status                 show all sensors & Dual IMU kinematic state\n"
-    "  zero                   calibrate knee angle = 0 (leg straight)   [button: short press]\n"
+    "  zero | stand           mark current standing posture as 180 deg [button: short]\n"
+    "  thighflip | shankflip  flip IMU chip normal if remounted inverted\n"
     "  sign                   toggle knee angle flexion sign (+/-)\n"
     "  autocal                flex auto-calibration vs Dual IMU angle    [button: hold 1.5 s]\n"
     "  cal <deg>              add manual flex calibration point at <deg>\n"
     "  cal show | cal clear   list / erase flex calibration\n"
+    "  micsens low|med|high   crack/snap mic sensitivity (default: med)\n"
     "  id <text> | side <L|R> patient id / knee side\n"
     "  url <http://ip:port/api/data>   backend URL (saved)\n"
     "  wifi <ssid>|<password> | wifi clear\n"
@@ -702,9 +1026,14 @@ static void handleCommand(String line) {
   String lc = line; lc.toLowerCase();
   if (lc == "help" || lc == "?") printHelp();
   else if (lc == "status") printStatus();
-  else if (lc == "zero") zeroKnee();
+  else if (lc == "zero" || lc == "stand") zeroKnee();
+  else if (lc == "thighflip") { imuT.zSign = -imuT.zSign; imuSetStandingRef(imuT, imuT.u0x, imuT.u0y, imuT.u0z); imuSaveCal(); Serial.printf("[CAL] Thigh Z sign = %.0f\n", imuT.zSign); }
+  else if (lc == "shankflip") { imuS.zSign = -imuS.zSign; imuSetStandingRef(imuS, imuS.u0x, imuS.u0y, imuS.u0z); imuSaveCal(); Serial.printf("[CAL] Shank Z sign = %.0f\n", imuS.zSign); }
   else if (lc == "autocal") { if (acActive) acFinish(false); else acBegin(); }
   else if (lc == "sign") { kneeSignDir = (kneeSignDir == -1) ? 1 : -1; nvsPutInt("ksign", kneeSignDir); Serial.printf("[CAL] sign = %d\n", kneeSignDir); }
+  else if (lc == "micsens low")  { g_crackMinPeak = 0.040f; g_crackMinSnr = 8.0f; g_crackMinCrest = 4.2f; Serial.println("[MIC] Crack-only sensitivity = LOW (close loud snaps)"); }
+  else if (lc == "micsens med")  { g_crackMinPeak = 0.015f; g_crackMinSnr = 6.0f; g_crackMinCrest = 3.8f; Serial.println("[MIC] Crack-only sensitivity = MED (default snaps & cracks)"); }
+  else if (lc == "micsens high") { g_crackMinPeak = 0.008f; g_crackMinSnr = 5.0f; g_crackMinCrest = 3.5f; Serial.println("[MIC] Crack-only sensitivity = HIGH (subtle knee clicks)"); }
   else if (lc == "cal show") {
     for (int i = 0; i < flexCal.n; i++) Serial.printf("  %6.1f deg  %8.0f ohm\n", flexCal.deg[i], flexCal.ohm[i]);
     if (!flexCal.n) Serial.println("  (empty)");
@@ -775,27 +1104,28 @@ static void imuService() {
     }
   }
 
-  // knee angle from the two segment angles, or single IMU sagittal tilt
+  // Knee angle relative to Standing Initial Position = 180.0 deg:
+  // While standing straight: theta_T = 0, theta_S = 0 -> knee = 180.0 deg.
+  // When walking / bending knee backward by 60 deg: thigh-shank = +60 -> knee = 120.0 deg.
   Imu *prim = imuT.ok ? &imuT : (imuS.ok ? &imuS : nullptr);
   if (imuT.ok && imuS.ok && imuT.init && imuS.init) {
-    float kr = wrap180((imuT.theta - imuS.theta) - kneeRawZero);
-    if (kneeSignDir == 0 && fabsf(kr) > 20.0f) { kneeSignDir = (kr > 0) ? 1 : -1; nvsPutInt("ksign", kneeSignDir); }
-    g_kneeImu = constrain(fabsf((kneeSignDir == 0 ? 1 : kneeSignDir) * kr), 0.0f, 150.0f);
+    float kr = (imuT.theta - imuS.theta) * (float)(kneeSignDir == 0 ? 1 : kneeSignDir);
+    float bend = (kr > -8.0f) ? fmaxf(0.0f, kr) : fmaxf(0.0f, kr); // holds 180 deg steady at standing
+    g_kneeImu = constrain(ANGLE_REF_STAND - bend, 20.0f, ANGLE_REF_STAND);
     g_kneeImuValid = true;
   } else if (prim && prim->init) {
-    // Single IMU mode: joint tilt/flexion angle relative to straight-leg zero
-    float kr = wrap180(prim->theta - kneeRawZero);
-    g_kneeImu = constrain(fabsf(kr), 0.0f, 150.0f);
+    // Single IMU fallback: compute angle drop from standing 180 deg
+    g_kneeImu = constrain(ANGLE_REF_STAND - fabsf(prim->theta), 20.0f, ANGLE_REF_STAND);
     g_kneeImuValid = true;
   } else {
     g_kneeImuValid = false;
   }
 
-  // motion gate for audio + gait
-  float sp = (imuT.ok && imuS.ok) ? fabsf(imuT.gz - imuS.gz) : (prim ? fabsf(prim->gz) : 0.0f);
+  // True sagittal-plane motion gate & gait step counter (independent of PCB rotation!)
+  float sp = (imuT.ok && imuS.ok) ? fabsf(imuT.omegaSag - imuS.omegaSag) : (prim ? fabsf(prim->omegaSag) : 0.0f);
   g_motionDps = g_motionDps + 0.15f * (sp - g_motionDps);
-  if (imuS.ok) gaitUpdate(fabsf(imuS.gz), 25.0f, 10.0f, nowMs);
-  else if (imuT.ok) gaitUpdate(fabsf(imuT.gz), 25.0f, 10.0f, nowMs);
+  if (imuS.ok) gaitUpdate(fabsf(imuS.omegaSag), 25.0f, 10.0f, nowMs);
+  else if (imuT.ok) gaitUpdate(fabsf(imuT.omegaSag), 25.0f, 10.0f, nowMs);
 
   // dynamic acceleration RMS (gravity removed by running mean)
   if (prim) {
@@ -809,9 +1139,6 @@ static void imuService() {
     if (nowMs - acStart > AC_DURATION_MS) acFinish(true);
   }
 }
-
-static float romBuf[ROM_WINDOW_S * 10]; static uint16_t romIdx = 0, romCount = 0;
-static float stiffness = 0;
 
 static void slowService() {                           // 10 Hz
   static uint32_t last = 0, lastBat = 0;
@@ -875,10 +1202,17 @@ static void telemetryService() {
   else if (au.events5s == 1) crep = 0.38f;
   else crep = 0.0f;
 
+  static uint32_t lastReportedCracks = 0;
+  if (au.totalCracks > lastReportedCracks) {
+    lastReportedCracks = au.totalCracks;
+    Serial.printf("[MIC] CRACK DETECTED #%lu | peak_rms %.4f (%.1f dBFS) | dom %.0f Hz\n",
+                  (unsigned long)au.totalCracks, au.rms, au.dbfs, au.domHz);
+  }
+
 #if ARDUINOJSON_VERSION_MAJOR >= 7
   JsonDocument doc;
 #else
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<1536> doc;
 #endif
   doc["patient_id"] = patientId;            doc["side"] = patientSide;
   doc["timestamp"] = now;                   doc["sample_idx"] = sampleIdx++;
@@ -886,6 +1220,7 @@ static void telemetryService() {
   doc["audio_dbfs"] = r2(au.dbfs);
   doc["dominant_freq_hz"] = (int)au.domHz;
   doc["crepitus_score"] = r2(crep);         doc["crepitus_events"] = au.events5s;
+  doc["total_cracks"] = au.totalCracks;     doc["mic_ok"] = i2sOK ? 1 : 0;
   doc["joint_temp_c"] = r2(isnan(jointC) ? 0.0f : jointC);
   doc["ambient_temp_c"] = r2(isnan(ambC) ? 0.0f : ambC);
   doc["temp_asymmetry"] = r2(tAsym);
@@ -898,6 +1233,7 @@ static void telemetryService() {
   doc["shank_pitch"] = r2(imuS.pitch); doc["shank_roll"] = r2(imuS.roll); doc["shank_yaw"] = r2(imuS.yaw);
   doc["knee_angle_deg"] = r2(kneeBest);
   doc["flex_angle_deg"] = r2(kneeBest);     doc["flex_stiffness"] = r2(stiffness);
+  doc["angle_ref"] = (int)ANGLE_REF_STAND;  doc["knee_bend_deg"] = r2(fmaxf(0.0f, ANGLE_REF_STAND - kneeBest));
   doc["thigh_angle_deg"] = r2(imuT.theta);  doc["shank_angle_deg"] = r2(imuS.theta);
   doc["imu_thigh_ok"] = imuT.ok ? 1 : 0;    doc["imu_shank_ok"] = imuS.ok ? 1 : 0;
   doc["flex_calibrated"] = g_kneeImuValid ? 1 : (flexCalibrated() ? 1 : 0);
@@ -915,14 +1251,14 @@ static void telemetryService() {
     char compact[160];
     snprintf(compact, sizeof(compact),
       "[DATA] knee %.1f | thigh %.1f | shank %.1f | flex %.1f | ROM %.0f | cad %.0f | crep %.2f | T %.1fC | %.2fV | mic %.0fdB\n",
-      kneeBest, imuT.theta, imuS.theta, flexAng, rom, cadence, crep, jointC, vbat, au.dbfs);
+      kneeBest, imuT.theta, imuS.theta, kneeBest, rom, cadence, crep, jointC, vbat, au.dbfs);
     bleSensor->setValue((uint8_t*)compact, strlen(compact));
     bleSensor->notify();
   }
   netEnqueue(out);
 
   Serial.printf("[DATA] knee %.1f | thigh %.1f | shank %.1f | flex %.1f | ROM %.0f | cad %.0f | crep %.2f | T %.1fC | %.2fV | mic %.0fdB\n",
-                kneeBest, imuT.theta, imuS.theta, flexAng, rom, cadence, crep, jointC, vbat, au.dbfs);
+                kneeBest, imuT.theta, imuS.theta, kneeBest, rom, cadence, crep, jointC, vbat, au.dbfs);
   if (verboseJson) Serial.println(out);
 }
 
@@ -950,7 +1286,8 @@ void setup() {
   wifiSSID = prefs.getString("ssid", ""); wifiPASS = prefs.getString("pass", "");
   serverURL = prefs.getString("url", DEFAULT_SERVER_URL);
   patientId = prefs.getString("pid", "PATIENT_001"); patientSide = prefs.getString("side", "LEFT");
-  kneeRawZero = prefs.getFloat("kz", 0.0f); kneeSignDir = prefs.getInt("ksign", 0);
+  kneeRawZero = prefs.getFloat("kz", 0.0f); kneeSignDir = prefs.getInt("ksign", 1);
+  if (kneeSignDir == 0) kneeSignDir = 1;
   if (prefs.getBytesLength("flexcal") == sizeof(FlexCal)) prefs.getBytes("flexcal", &flexCal, sizeof(FlexCal));
   prefs.end();
   if (flexCal.n > MAX_CAL) flexCal.n = 0;
@@ -977,16 +1314,19 @@ void setup() {
   Wire.setClock(I2C_HZ);
   Wire.setTimeOut(20);
   imuT.addr = IMU_THIGH_ADDR; imuS.addr = IMU_SHANK_ADDR;
-  Serial.println("[IMU] keep the brace still for 2 s (gyro bias)...");
+  imuT.zSign = IMU_THIGH_Z_SIGN; imuS.zSign = IMU_SHANK_Z_SIGN;
+  bool calLoaded = imuLoadCal();
+  Serial.printf("[IMU] Standing 180-deg ref %s | keep still 2 s (gyro bias)...\n", calLoaded ? "loaded from NVS" : "auto-capturing from initial posture");
   if (imuBegin(imuT)) imuCalibGyro(imuT); else Serial.println("[IMU] thigh pod (0x68) not found");
   if (imuBegin(imuS)) imuCalibGyro(imuS); else Serial.println("[IMU] shank pod (0x69) not found");
+  if (!calLoaded && (imuT.ok || imuS.ok)) { zeroKneeInternal(false); }
 
   dsInit();
   Serial.printf("[DS18B20] %d sensor(s)\n", dsCount);
 
   i2sOK = setupI2S();
   if (i2sOK) xTaskCreatePinnedToCore(audioTask, "audio", 8192, NULL, 3, NULL, 1);
-  Serial.printf("[I2S] mic %s\n", i2sOK ? "OK" : "FAILED");
+  Serial.printf("[I2S] mic %s (Crack-Only impulse filter active)\n", i2sOK ? "OK" : "FAILED");
 
   netQ = xQueueCreate(6, sizeof(NetMsg));
   xTaskCreatePinnedToCore(netTask, "net", 10240, NULL, 1, NULL, 0);
@@ -995,7 +1335,7 @@ void setup() {
   wifiBegin();
 
   batteryService();
-  if (kneeRawZero == 0.0f) Serial.println("[KNEE] Calibrate Dual IMU: stand with leg straight and type 'zero' or press button");
+  Serial.println("[KNEE] Standing initial position = 180.0 deg | press button or type 'zero'/'stand' to re-mark 180 deg");
   if (!imuT.ok || !imuS.ok) Serial.println("[IMU] Note: Dual IMU active requires both pods (0x68 Thigh + 0x69 Shank) for full kinematic chain");
   Serial.println("Type 'help' for commands.");
   ledMode = M_BLE_ONLY;

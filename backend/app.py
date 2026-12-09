@@ -246,12 +246,17 @@ def _build_payload(row_id, data, result):
         "patient_id": data["patient_id"],
         "side":       data["side"],
         "timestamp":  datetime.utcnow().isoformat() + "Z",
-        "fw":         data.get("fw", "4.0"),
+        "fw":         data.get("fw", "4.1"),
+        "angle_ref":  data.get("angle_ref", 180 if knee_ang > 142 else 0),
         "sensors": {
             "microphone": {
                 "audio_rms":        data.get("audio_rms", 0),
+                "audio_dbfs":       data.get("audio_dbfs", -85),
                 "dominant_freq_hz": data.get("dominant_freq_hz", 0),
                 "crepitus_score":   data.get("crepitus_score", 0),
+                "crepitus_events":  data.get("crepitus_events", 0),
+                "total_cracks":     data.get("total_cracks", 0),
+                "mic_ok":           bool(data.get("mic_ok", 1)),
             },
             "temperature": {
                 "joint_temp_c":   data.get("joint_temp_c", 0),
@@ -268,6 +273,12 @@ def _build_payload(row_id, data, result):
                 "pitch":           data.get("pitch", 0),
                 "roll":            data.get("roll",  0),
                 "yaw":             data.get("yaw",   0),
+                "thigh_pitch":     data.get("thigh_pitch", data.get("pitch", 0)),
+                "thigh_roll":      data.get("thigh_roll",  data.get("roll",  0)),
+                "thigh_yaw":       data.get("thigh_yaw",   data.get("yaw",   0)),
+                "shank_pitch":     data.get("shank_pitch", None),
+                "shank_roll":      data.get("shank_roll",  None),
+                "shank_yaw":       data.get("shank_yaw",   None),
                 "thigh_angle_deg": data.get("thigh_angle_deg", 0),
                 "shank_angle_deg": data.get("shank_angle_deg", 0),
                 "knee_angle_deg":  knee_ang,
@@ -277,6 +288,8 @@ def _build_payload(row_id, data, result):
             },
             "flex": {
                 "flex_angle_deg":  knee_ang,
+                "knee_bend_deg":   data.get("knee_bend_deg", max(0.0, 180.0 - knee_ang) if knee_ang > 142 else knee_ang),
+                "angle_ref":       data.get("angle_ref", 180 if knee_ang > 142 else 0),
                 "flex_stiffness":  data.get("flex_stiffness", 0),
                 "flex_calibrated": data.get("flex_calibrated", 1),
             }
