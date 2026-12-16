@@ -7,7 +7,7 @@
    - Push notification support for high-risk alerts
    ============================================================ */
 
-const CACHE_NAME    = 'oadetect-v2.0.0';
+const CACHE_NAME    = 'oadetect-v3.0.0';
 const API_CACHE     = 'oadetect-api-v1';
 
 const STATIC_ASSETS = [
@@ -24,7 +24,7 @@ const STATIC_ASSETS = [
 
 // ── INSTALL ────────────────────────────────────────────────────
 self.addEventListener('install', event => {
-  console.log('[SW] Installing OA Detect v2.0.0…');
+  console.log('[SW] Installing JointSense Dashdark v3.0.0…');
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
       return cache.addAll(STATIC_ASSETS.filter(url => !url.startsWith('http')));

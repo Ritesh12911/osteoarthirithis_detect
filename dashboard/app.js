@@ -16,6 +16,15 @@ const SERVER_URL = window.location.origin || 'http://localhost:5000';
 const MAX_POINTS = 40;
 
 const PALETTES = {
+  dashdark: {
+    primary:   '#cb3cff',
+    secondary: '#00c2ff',
+    accent:    '#ff5a65',
+    success:   '#14ca74',
+    warning:   '#fdb52a',
+    bg:        '#081028',
+    glassBg:   '#0b1739',
+  },
   cyberpunk: {
     primary:   '#22d3ee',
     secondary: '#a78bfa',
@@ -63,7 +72,7 @@ const PALETTES = {
   }
 };
 
-let currentPalette = PALETTES.cyberpunk;
+let currentPalette = PALETTES.dashdark;
 
 const NORMAL_PROFILE = {
   audio_rms: 0.018, dominant_freq_hz: 150, crepitus_score: 0.05,
@@ -152,6 +161,7 @@ function setPalette(themeKey) {
   root.style.setProperty('--color-success', p.success);
   root.style.setProperty('--color-warning', p.warning);
   root.style.setProperty('--bg-base', p.bg);
+  root.style.setProperty('--bg-surface', p.glassBg);
   root.style.setProperty('--glass-bg', p.glassBg);
 
   // Update swatches active state
@@ -167,11 +177,17 @@ function setPalette(themeKey) {
     state.radarChart.update();
   }
 
-  // Update Line Chart Primary Datasets
+  // Update Line & Trend Chart Colors
   if (state.charts.audio) {
     state.charts.audio.data.datasets[0].borderColor = p.primary;
     state.charts.audio.update('none');
   }
+  if (typeof trendChartInstance !== 'undefined' && trendChartInstance) {
+    trendChartInstance.data.datasets[0].borderColor = p.primary;
+    trendChartInstance.data.datasets[1].borderColor = p.secondary;
+    trendChartInstance.update('none');
+  }
+  drawGauge(state.lastReading?.inference?.risk_score ?? 0);
 
   // Update 3D Lighting / Materials
   if (state.three.capsuleMesh && !state.three.wireframe) {
@@ -197,7 +213,7 @@ function initThreeKnee() {
 
   // Scene & Camera
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x030712, 0.06);
+  scene.fog = new THREE.FogExp2(0x081028, 0.06);
 
   const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
   camera.position.set(0, 0, 7.2);
@@ -223,11 +239,11 @@ function initThreeKnee() {
   const ambLight = new THREE.AmbientLight(0xffffff, 0.65);
   scene.add(ambLight);
 
-  const keyLight = new THREE.DirectionalLight(0x22d3ee, 1.2);
+  const keyLight = new THREE.DirectionalLight(0x00c2ff, 1.25);
   keyLight.position.set(5, 8, 5);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xa78bfa, 0.8);
+  const rimLight = new THREE.DirectionalLight(0xcb3cff, 0.95);
   rimLight.position.set(-5, -4, -5);
   scene.add(rimLight);
 
@@ -1316,10 +1332,12 @@ function updateKPICards(p) {
     setText('kv-temp', '--.-°C');
     setText('kd-temp', 'DS18B20 1-Wire Not Detected (GPIO 5)');
     setBar('kb-temp', 0);
+    setTrendPill('kt-temp', 'warn', 'Offline •');
   } else {
     setText('kv-temp', `${jt.toFixed(1)}°C`);
     setText('kd-temp', `Ambient: ${(temp.ambient_temp_c ?? 28).toFixed(1)}°C | Δ ${(temp.temp_asymmetry ?? 0).toFixed(1)}°C`);
     setBar('kb-temp', Math.max(0, Math.min(100, (jt - 30) / 10 * 100)));
+    setTrendPill('kt-temp', jt >= 36.2 ? 'down' : 'up', jt >= 36.2 ? `+${(jt - 33.5).toFixed(1)}°C ↗` : 'Normal ↗');
   }
 
   // Crepitus
@@ -1327,6 +1345,7 @@ function updateKPICards(p) {
   setText('kv-crepitus', cr.toFixed(3));
   setText('kd-crepitus', cr > 0.05 ? `Freq: ${Math.round(mic.dominant_freq_hz ?? 0)} Hz | RMS: ${(mic.audio_rms ?? 0).toFixed(3)}` : 'Acoustic Signal Clear · No Friction');
   setBar('kb-crep', cr * 100);
+  setTrendPill('kt-crepitus', cr > 0.35 ? 'down' : (cr > 0.12 ? 'warn' : 'up'), cr > 0.35 ? 'High Friction ↗' : (cr > 0.12 ? 'Crack Burst ↗' : 'Crack Gate ↗'));
 
   // ROM / Flex Angle
   const rom = flex.flex_angle_deg ?? 0;
@@ -1336,9 +1355,11 @@ function updateKPICards(p) {
   if (isStand180) {
     setText('kd-rom', rom >= 172 ? 'Standing Straight (180° Ref)' : `Bend: ${Math.round(bendVal)}° · ROM: ${Math.round(imu.gyro_range_deg ?? 0)}°`);
     setBar('kb-rom', (rom / 180) * 100);
+    setTrendPill('kt-rom', rom >= 172 ? 'up' : (bendVal > 60 ? 'warn' : 'up'), rom >= 172 ? 'Upright 180° ↗' : `Flex ${Math.round(bendVal)}° ↗`);
   } else {
     setText('kd-rom', flex.flex_stiffness > 0.05 ? `Stiffness Index: ${(flex.flex_stiffness ?? 0).toFixed(2)}` : 'Normal Joint Flexion');
     setBar('kb-rom', (rom / 140) * 100);
+    setTrendPill('kt-rom', (flex.flex_stiffness ?? 0) > 0.3 ? 'down' : 'up', (flex.flex_stiffness ?? 0) > 0.3 ? 'Stiff ↘' : 'Flexible ↗');
   }
 
   // Gait Symmetry / Activity
@@ -1348,10 +1369,12 @@ function updateKPICards(p) {
     setText('kv-gait', 'At Rest');
     setText('kd-gait', `Stationary · ROM: ${Math.round(imu.gyro_range_deg ?? 0)}°`);
     setBar('kb-gait', 100);
+    setTrendPill('kt-gait', 'up', 'Rest •');
   } else {
     setText('kv-gait', sym.toFixed(2));
     setText('kd-gait', `Cadence: ${Math.round(imu.cadence_spm ?? 0)} spm · ROM: ${Math.round(imu.gyro_range_deg ?? 0)}°`);
     setBar('kb-gait', sym * 100);
+    setTrendPill('kt-gait', sym >= 0.85 ? 'up' : (sym >= 0.65 ? 'warn' : 'down'), sym >= 0.85 ? `${Math.round(sym * 100)}% Sync ↗` : (sym >= 0.65 ? `${Math.round(sym * 100)}% Drift ↗` : 'Asymmetric ↘'));
   }
 
   // Session Stats
@@ -1803,7 +1826,14 @@ function computeLocalScreeningScore(samples) {
   };
 }
 
-// ── GAUGE (CANVAS DRAWING) ─────────────────────────────────────
+function setTrendPill(id, cls, text) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = `trend-pill ${cls}`;
+}
+
+// ── GAUGE (DASH DARK X CONCENTRIC 3-RING CANVAS) ─────────────────
 function drawGauge(score, level = 'LOW', klLabel = null, implant = null) {
   const canvas = document.getElementById('gauge-canvas');
   if (!canvas) return;
@@ -1812,48 +1842,75 @@ function drawGauge(score, level = 'LOW', klLabel = null, implant = null) {
 
   ctx.clearRect(0, 0, W, H);
 
-  const cx = W / 2, cy = H - 12;
-  const r  = 72;
-  const startAngle = Math.PI;
-  const endAngle   = 2 * Math.PI;
+  const cx = W / 2;
+  const cy = Math.round(H * 0.56);
+  const startAngle = 0.78 * Math.PI;
+  const endAngle   = 2.22 * Math.PI;
+  const fullSpan   = endAngle - startAngle;
+  const clamp01    = (v) => Math.min(1, Math.max(0, Number(v) || 0));
 
-  // Background track
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, startAngle, endAngle);
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.lineCap = 'round';
-  ctx.stroke();
+  const s = state.lastReading?.sensors || {};
+  const mic  = s.microphone  || {};
+  const imu  = s.imu         || {};
+  const flex = s.flex        || {};
+  const temp = s.temperature || {};
 
-  if (screening.phase === 'countdown') {
-    // ACTIVE SCREENING COUNTDOWN MODE
-    const progress = 1.0 - (screening.remaining / Math.max(1, screening.duration));
-    const sweep = startAngle + (endAngle - startAngle) * progress;
+  const hasLive = Boolean(state.lastReading && state.lastReading.sensors);
+  const rawAcoustic  = hasLive ? Math.max(0.08, clamp01((mic.crepitus_score ?? 0) * 0.7 + clamp01(score) * 0.5)) : 0.35;
+  const rawKinematic = hasLive ? Math.max(0.08, clamp01((flex.flex_stiffness ?? 0) * 0.65 + (1 - clamp01(imu.step_symmetry ?? 0.88)))) : 0.43;
+  const rawThermal   = hasLive ? Math.max(0.06, clamp01(((temp.temp_asymmetry ?? 0) / 3.0) + Math.max(0, (temp.joint_temp_c ?? 33) - 32.5) / 6)) : 0.22;
 
-    const grad = ctx.createLinearGradient(0, 0, W, 0);
-    grad.addColorStop(0, '#22d3ee');
-    grad.addColorStop(0.5, '#a78bfa');
-    grad.addColorStop(1, '#f43f5e');
+  const weightSum = rawAcoustic + rawKinematic + rawThermal || 1;
+  const pctAc = Math.round((rawAcoustic / weightSum) * 100);
+  const pctKn = Math.round((rawKinematic / weightSum) * 100);
+  const pctTh = Math.max(0, 100 - pctAc - pctKn);
 
+  setText('ring-val-acoustic',  `${pctAc}%`);
+  setText('ring-val-kinematic', `${pctKn}%`);
+  setText('ring-val-thermal',   `${pctTh}%`);
+
+  const drawRing = (radius, lineWidth, frac, strokeStyle) => {
     ctx.beginPath();
-    ctx.arc(cx, cy, r, startAngle, sweep);
-    ctx.lineWidth = 12;
-    ctx.strokeStyle = grad;
+    ctx.arc(cx, cy, radius, startAngle, endAngle);
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = 'rgba(33, 44, 77, 0.75)';
     ctx.lineCap = 'round';
     ctx.stroke();
+
+    const clamped = clamp01(frac);
+    if (clamped > 0.005) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startAngle, startAngle + fullSpan * clamped);
+      ctx.lineWidth = lineWidth;
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+  };
+
+  if (screening.phase === 'countdown') {
+    const progress = clamp01(1.0 - (screening.remaining / Math.max(1, screening.duration)));
+    const grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, currentPalette.primary);
+    grad.addColorStop(0.55, '#0866ff');
+    grad.addColorStop(1, currentPalette.secondary);
+
+    drawRing(65, 8, progress, grad);
+    drawRing(52, 7, Math.max(0.2, rawKinematic), '#0866ff');
+    drawRing(40, 6, Math.max(0.18, rawThermal), currentPalette.secondary);
 
     setText('gauge-value', `${screening.remaining}s`);
     const lvlEl = document.getElementById('gauge-risk-level');
     if (lvlEl) {
       lvlEl.textContent = 'WEAR & MOVE';
-      lvlEl.style.color = '#38bdf8';
+      lvlEl.style.color = currentPalette.secondary;
     }
 
     const klEl = document.getElementById('kl-stage-badge');
     if (klEl) {
       klEl.textContent = `⏱️ Collecting (${screening.remaining}s left)`;
-      klEl.style.color = '#38bdf8';
-      klEl.style.borderColor = 'rgba(56, 189, 248, 0.5)';
+      klEl.style.color = currentPalette.secondary;
+      klEl.style.borderColor = 'rgba(0, 194, 255, 0.5)';
     }
 
     const impEl = document.getElementById('implant-candidacy-badge');
@@ -1869,42 +1926,43 @@ function drawGauge(score, level = 'LOW', klLabel = null, implant = null) {
   }
 
   if (screening.phase === 'computing') {
-    // COMPUTING ASSESSMENT
+    drawRing(65, 8, 0.82, currentPalette.primary);
+    drawRing(52, 7, 0.68, '#0866ff');
+    drawRing(40, 6, 0.54, currentPalette.secondary);
+
     setText('gauge-value', 'ML+LLM');
     const lvlEl = document.getElementById('gauge-risk-level');
     if (lvlEl) {
       lvlEl.textContent = 'EVALUATING…';
-      lvlEl.style.color = '#a78bfa';
+      lvlEl.style.color = currentPalette.primary;
     }
     const klEl = document.getElementById('kl-stage-badge');
     if (klEl) {
       klEl.textContent = '⚡ Multi-Modal Inference';
-      klEl.style.color = '#a78bfa';
-      klEl.style.borderColor = '#a78bfa';
+      klEl.style.color = currentPalette.primary;
+      klEl.style.borderColor = currentPalette.primary;
     }
     const impEl = document.getElementById('implant-candidacy-badge');
     if (impEl) impEl.textContent = 'Synthesizing Clinical Markers…';
     return;
   }
 
-  // Normal / Completed Display:
-  // Color selection
-  let gradColor = currentPalette.success;
-  if (score > 0.75)      gradColor = currentPalette.accent;
-  else if (score > 0.50) gradColor = currentPalette.warning;
-  else if (score > 0.25) gradColor = currentPalette.primary;
+  // Normal / Completed Display (3 Concentric Dashdark Rings):
+  let gradColor = currentPalette.primary;
+  if (score > 0.75)       gradColor = currentPalette.accent;
+  else if (score > 0.50)  gradColor = currentPalette.warning;
+  else if (score > 0.25)  gradColor = currentPalette.primary;
+  else if (hasLive)       gradColor = currentPalette.success;
 
-  // Active progress arc
-  const sweep = startAngle + (endAngle - startAngle) * Math.min(1, Math.max(0, score));
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, startAngle, sweep);
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = gradColor;
-  ctx.lineCap = 'round';
-  ctx.stroke();
+  const outerFrac = hasLive ? Math.max(0.06, clamp01(score)) : clamp01(score);
+  const midFrac   = hasLive ? Math.max(0.18, clamp01(0.2 + rawKinematic * 0.75)) : 0.52;
+  const innerFrac = hasLive ? Math.max(0.14, clamp01(0.16 + rawThermal * 0.75))  : 0.34;
 
-  // Numeric text
-  const pct = Math.round(score * 100);
+  drawRing(65, 8, outerFrac, gradColor);
+  drawRing(52, 7, midFrac,   '#0866ff');
+  drawRing(40, 6, innerFrac, currentPalette.secondary);
+
+  const pct = Math.round(clamp01(score) * 100);
   setText('gauge-value', `${pct}%`);
   const lvlEl = document.getElementById('gauge-risk-level');
   if (lvlEl) {
@@ -1925,7 +1983,6 @@ function drawGauge(score, level = 'LOW', klLabel = null, implant = null) {
     impEl.textContent = implant;
   }
 
-  // Update card border pulse
   const card = document.getElementById('risk-card');
   if (card) {
     card.className = `glass-card risk-card risk-${(level || 'low').toLowerCase()}`;
@@ -1933,6 +1990,20 @@ function drawGauge(score, level = 'LOW', klLabel = null, implant = null) {
 }
 
 // ── CHART.JS INITIALIZATION ────────────────────────────────────
+let trendChartInstance = null;
+let sessionBarsChartInstance = null;
+
+function makeSplineGrad(canvasOrEl, hex, topAlpha = 0.28) {
+  const el = typeof canvasOrEl === 'string' ? document.getElementById(canvasOrEl) : canvasOrEl;
+  if (!el) return hexToRgba(hex, topAlpha);
+  const ctx = el.getContext('2d');
+  const h = el.parentElement?.clientHeight || el.height || 220;
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, hexToRgba(hex, topAlpha));
+  g.addColorStop(1, hexToRgba(hex, 0.0));
+  return g;
+}
+
 function initCharts() {
   const chartOpts = (yLabel, yMin, yMax) => ({
     responsive: true,
@@ -1940,26 +2011,27 @@ function initCharts() {
     animation: false,
     plugins: {
       legend: {
-        labels: { color: '#94a3b8', font: { family: 'Inter', size: 11 }, boxWidth: 12 }
+        labels: { color: '#AEB9E1', font: { family: 'Work Sans, Inter, sans-serif', size: 11 }, boxWidth: 10, usePointStyle: true }
       },
       tooltip: {
-        backgroundColor: 'rgba(5, 10, 24, 0.85)',
-        titleColor: '#e2eaff',
-        bodyColor: '#94a3b8',
-        borderColor: 'rgba(255, 255, 255, 0.1)',
+        backgroundColor: '#0B1739',
+        titleColor: '#FFFFFF',
+        bodyColor: '#AEB9E1',
+        borderColor: '#343B4F',
         borderWidth: 1,
+        padding: 10,
       }
     },
     scales: {
       x: {
         display: false,
-        grid: { color: 'rgba(255,255,255,0.03)' },
+        grid: { color: 'rgba(174, 185, 225, 0.06)' },
       },
       y: {
         min: yMin, max: yMax,
-        grid: { color: 'rgba(255,255,255,0.05)' },
-        ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 10 } },
-        title: { display: !!yLabel, text: yLabel, color: '#64748b', font: { size: 10 } }
+        grid: { color: 'rgba(174, 185, 225, 0.08)' },
+        ticks: { color: '#7E89AC', font: { family: 'JetBrains Mono, monospace', size: 10 } },
+        title: { display: !!yLabel, text: yLabel, color: '#7E89AC', font: { size: 10 } }
       }
     }
   });
@@ -1970,8 +2042,8 @@ function initCharts() {
     data: {
       labels: [],
       datasets: [
-        { label: 'RMS Amplitude', data: [], borderColor: currentPalette.primary, borderWidth: 2, tension: 0.3, pointRadius: 0 },
-        { label: 'Crepitus Score', data: [], borderColor: currentPalette.accent, borderWidth: 2, tension: 0.3, pointRadius: 0 },
+        { label: 'RMS Amplitude', data: [], borderColor: currentPalette.primary, backgroundColor: makeSplineGrad('audioChart', currentPalette.primary, 0.28), fill: true, borderWidth: 2.2, tension: 0.42, pointRadius: 0 },
+        { label: 'Crepitus Score', data: [], borderColor: currentPalette.secondary, backgroundColor: makeSplineGrad('audioChart', currentPalette.secondary, 0.20), fill: true, borderWidth: 2, tension: 0.42, pointRadius: 0 },
       ]
     },
     options: chartOpts('Audio Activity', 0, 1)
@@ -1983,8 +2055,8 @@ function initCharts() {
     data: {
       labels: [],
       datasets: [
-        { label: 'Joint Temp (°C)', data: [], borderColor: currentPalette.warning, borderWidth: 2, tension: 0.3, pointRadius: 0 },
-        { label: 'Temp Asymmetry (°C)', data: [], borderColor: currentPalette.accent, borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0 },
+        { label: 'Joint Temp (°C)', data: [], borderColor: currentPalette.primary, backgroundColor: makeSplineGrad('tempChart', currentPalette.primary, 0.26), fill: true, borderWidth: 2.2, tension: 0.42, pointRadius: 0 },
+        { label: 'Temp Asymmetry (°C)', data: [], borderColor: currentPalette.secondary, backgroundColor: makeSplineGrad('tempChart', currentPalette.secondary, 0.16), fill: true, borderWidth: 1.8, borderDash: [4, 4], tension: 0.42, pointRadius: 0 },
       ]
     },
     options: chartOpts('°C', 28, 40)
@@ -1996,8 +2068,8 @@ function initCharts() {
     data: {
       labels: [],
       datasets: [
-        { label: 'Gait Symmetry', data: [], borderColor: currentPalette.success, borderWidth: 2, tension: 0.3, pointRadius: 0 },
-        { label: 'Gyro ROM (°/s)', data: [], borderColor: currentPalette.secondary, borderWidth: 1.5, pointRadius: 0 },
+        { label: 'Gait Symmetry', data: [], borderColor: currentPalette.primary, backgroundColor: makeSplineGrad('imuChart', currentPalette.primary, 0.25), fill: true, borderWidth: 2.2, tension: 0.42, pointRadius: 0 },
+        { label: 'Gyro ROM (°/s)', data: [], borderColor: currentPalette.secondary, backgroundColor: makeSplineGrad('imuChart', currentPalette.secondary, 0.18), fill: true, borderWidth: 1.8, tension: 0.42, pointRadius: 0 },
       ]
     },
     options: chartOpts('Metric', 0, 1.2)
@@ -2009,8 +2081,8 @@ function initCharts() {
     data: {
       labels: [],
       datasets: [
-        { label: 'Knee Angle (°)', data: [], borderColor: currentPalette.primary, borderWidth: 2, tension: 0.3, pointRadius: 0 },
-        { label: 'Joint Stiffness (0–100%)', data: [], borderColor: currentPalette.accent, borderWidth: 1.5, pointRadius: 0 },
+        { label: 'Knee Angle (°)', data: [], borderColor: currentPalette.primary, backgroundColor: makeSplineGrad('flexChart', currentPalette.primary, 0.26), fill: true, borderWidth: 2.2, tension: 0.42, pointRadius: 0 },
+        { label: 'Joint Stiffness (0–100%)', data: [], borderColor: currentPalette.secondary, backgroundColor: makeSplineGrad('flexChart', currentPalette.secondary, 0.18), fill: true, borderWidth: 1.8, tension: 0.42, pointRadius: 0 },
       ]
     },
     options: chartOpts('Degrees / %', 0, 190)
@@ -2018,6 +2090,173 @@ function initCharts() {
 
   // Radar Chart
   initRadarChart();
+  initSessionBarsChart();
+  initTrendChart();
+}
+
+function initSessionBarsChart() {
+  const canvas = document.getElementById('sessionBarsChart');
+  if (!canvas || typeof Chart === 'undefined') return;
+  if (sessionBarsChartInstance) sessionBarsChartInstance.destroy();
+
+  const labels = Array.from({ length: 12 }, (_, i) => `${i + 1}`);
+  sessionBarsChartInstance = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Crepitus',
+          data: [12, 18, 14, 22, 16, 20, 15, 19, 13, 17, 15, 14],
+          backgroundColor: currentPalette.primary,
+          borderRadius: 4,
+          borderSkipped: false,
+          barPercentage: 0.72,
+          categoryPercentage: 0.62,
+        },
+        {
+          label: 'ROM Flux',
+          data: [22, 26, 20, 28, 24, 30, 21, 25, 19, 27, 23, 22],
+          backgroundColor: currentPalette.secondary,
+          borderRadius: 4,
+          borderSkipped: false,
+          barPercentage: 0.72,
+          categoryPercentage: 0.62,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#0B1739',
+          titleColor: '#FFFFFF',
+          bodyColor: '#AEB9E1',
+          borderColor: '#343B4F',
+          borderWidth: 1,
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          border: { display: false },
+          ticks: { color: '#7E89AC', font: { size: 9 } }
+        },
+        y: {
+          display: false,
+          min: 0,
+          max: 100
+        }
+      }
+    }
+  });
+}
+
+function initTrendChart() {
+  const canvas = document.getElementById('trendChart');
+  if (!canvas || typeof Chart === 'undefined') return;
+  if (trendChartInstance) trendChartInstance.destroy();
+
+  trendChartInstance = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: ['Day 1', 'Day 5', 'Day 10', 'Day 15', 'Day 20', 'Day 25', 'Today'],
+      datasets: [
+        {
+          label: 'Mean OA Risk (%)',
+          data: [28, 31, 29, 34, 32, 30, 29],
+          borderColor: currentPalette.primary,
+          backgroundColor: makeSplineGrad(canvas, currentPalette.primary, 0.28),
+          fill: true,
+          tension: 0.42,
+          borderWidth: 2.2,
+          pointRadius: 2.5,
+          pointBackgroundColor: currentPalette.primary,
+        },
+        {
+          label: 'Crepitus Index (%)',
+          data: [18, 22, 20, 25, 21, 19, 17],
+          borderColor: currentPalette.secondary,
+          backgroundColor: makeSplineGrad(canvas, currentPalette.secondary, 0.18),
+          fill: true,
+          tension: 0.42,
+          borderWidth: 2,
+          pointRadius: 2,
+          pointBackgroundColor: currentPalette.secondary,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          labels: { color: '#AEB9E1', font: { family: 'Work Sans, Inter, sans-serif', size: 11 }, boxWidth: 10, usePointStyle: true }
+        },
+        tooltip: {
+          backgroundColor: '#0B1739',
+          titleColor: '#FFFFFF',
+          bodyColor: '#AEB9E1',
+          borderColor: '#343B4F',
+          borderWidth: 1,
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: 'rgba(174, 185, 225, 0.06)' },
+          ticks: { color: '#7E89AC', font: { size: 10 } }
+        },
+        y: {
+          min: 0,
+          max: 100,
+          grid: { color: 'rgba(174, 185, 225, 0.08)' },
+          ticks: { color: '#7E89AC', font: { size: 10 }, callback: v => `${v}%` }
+        }
+      }
+    }
+  });
+}
+
+async function loadTrend(days = 30) {
+  const btn7  = document.getElementById('trend-7');
+  const btn30 = document.getElementById('trend-30');
+  if (btn7)  btn7.classList.toggle('active', days === 7);
+  if (btn30) btn30.classList.toggle('active', days !== 7);
+
+  if (!trendChartInstance) initTrendChart();
+  const canvas = document.getElementById('trendChart');
+  if (!trendChartInstance || !canvas) return;
+
+  const pid = getSelectedPatient();
+  try {
+    const res = await fetch(`${SERVER_URL}/api/trend?patient_id=${encodeURIComponent(pid)}&days=${days}`);
+    const json = await res.json();
+    const rows = json.data || [];
+    const dir  = json.trend?.direction || 'stable';
+
+    if (dir === 'worsening') setTrendPill('trend-direction-badge', 'down', 'Worsening ↗');
+    else if (dir === 'improving') setTrendPill('trend-direction-badge', 'up', 'Improving ↘');
+    else setTrendPill('trend-direction-badge', 'up', 'Stable •');
+
+    if (rows.length > 0) {
+      trendChartInstance.data.labels = rows.map(r => (r.date || '').slice(5));
+      trendChartInstance.data.datasets[0].data = rows.map(r => Math.round((r.avg_risk || 0) * 100));
+      trendChartInstance.data.datasets[1].data = rows.map(r => Math.round((r.avg_crep || 0) * 100));
+    } else {
+      const liveRisk = Math.round((state.lastReading?.inference?.risk_score ?? 0) * 100);
+      const liveCrep = Math.round((state.lastReading?.sensors?.microphone?.crepitus_score ?? 0) * 100);
+      trendChartInstance.data.labels = ['Baseline', 'Today'];
+      trendChartInstance.data.datasets[0].data = [liveRisk, liveRisk];
+      trendChartInstance.data.datasets[1].data = [liveCrep, liveCrep];
+    }
+    trendChartInstance.update();
+  } catch (err) {
+    console.warn('[TREND] Fetch fallback:', err);
+    setTrendPill('trend-direction-badge', 'up', 'Offline •');
+  }
 }
 
 function appendChartData(payload) {
@@ -2029,6 +2268,7 @@ function appendChartData(payload) {
   const flex = s.flex        || {};
 
   const push = (chart, values) => {
+    if (!chart) return;
     chart.data.labels.push(ts);
     if (chart.data.labels.length > MAX_POINTS) chart.data.labels.shift();
     values.forEach((v, idx) => {
@@ -2042,6 +2282,19 @@ function appendChartData(payload) {
   push(state.charts.temp,  [temp.joint_temp_c ?? 33, temp.temp_asymmetry ?? 0]);
   push(state.charts.imu,   [imu.step_symmetry ?? 0.9, (imu.gyro_range_deg ?? 80) / 100]);
   push(state.charts.flex,  [flex.flex_angle_deg ?? 110, (flex.flex_stiffness ?? 0.2) * 100]);
+
+  if (sessionBarsChartInstance) {
+    const crepBar = Math.round(Math.min(100, Math.max(6, (mic.crepitus_score ?? 0) * 90 + (mic.audio_rms ?? 0) * 35)));
+    const romBar  = Math.round(Math.min(100, Math.max(8, (imu.gyro_range_deg ?? 18) * 0.75 + Math.abs(180 - (flex.flex_angle_deg ?? 180)) * 0.45)));
+    const shortTs = ts.slice(-5);
+    sessionBarsChartInstance.data.labels.push(shortTs);
+    if (sessionBarsChartInstance.data.labels.length > 12) sessionBarsChartInstance.data.labels.shift();
+    sessionBarsChartInstance.data.datasets[0].data.push(crepBar);
+    sessionBarsChartInstance.data.datasets[1].data.push(romBar);
+    if (sessionBarsChartInstance.data.datasets[0].data.length > 12) sessionBarsChartInstance.data.datasets[0].data.shift();
+    if (sessionBarsChartInstance.data.datasets[1].data.length > 12) sessionBarsChartInstance.data.datasets[1].data.shift();
+    sessionBarsChartInstance.update('none');
+  }
 }
 
 // ── RADAR CHART ────────────────────────────────────────────────
@@ -2503,6 +2756,7 @@ function onPatientChange(patientId) {
   const name = opt ? opt.text : patientId;
   const disp = document.getElementById('senior-patient-display-name');
   if (disp) disp.textContent = name;
+  loadTrend(30);
   console.log(`[PATIENT] Switched active patient to: ${patientId}`);
 }
 
@@ -2557,43 +2811,92 @@ function renderCohortChart(data) {
   if (!ctx || typeof Chart === 'undefined') return;
 
   const dist = data.distribution || { normal: 6, early_oa: 4, critical: 2 };
-  const labels = ['Normal (Low Risk)', 'Early OA (Moderate)', 'Advanced OA (High/Critical)'];
-  const vals = [dist.normal || 0, dist.early_oa || 0, dist.critical || 0];
+  const pts  = Array.isArray(data.patients) ? data.patients : [];
+
+  const buckets = ['Under 50', '50–59', '60–69', '70+', 'Cohort Total'];
+  const normalArr   = [0, 0, 0, 0, dist.normal || 0];
+  const earlyArr    = [0, 0, 0, 0, dist.early_oa || 0];
+  const criticalArr = [0, 0, 0, 0, dist.critical || 0];
+
+  if (pts.length > 0) {
+    pts.forEach(p => {
+      const age = Number(p.age) || 55;
+      const bi = age < 50 ? 0 : (age < 60 ? 1 : (age < 70 ? 2 : 3));
+      const g  = String(p.oa_grade ?? '0');
+      const r  = Number(p.risk_score ?? 0);
+      if (g === '3' || g === '4' || r >= 0.7) criticalArr[bi] += 1;
+      else if (g === '1' || g === '2' || r >= 0.3) earlyArr[bi] += 1;
+      else normalArr[bi] += 1;
+    });
+  } else {
+    normalArr[0] = Math.ceil((dist.normal || 2) * 0.4);
+    normalArr[1] = Math.floor((dist.normal || 2) * 0.35);
+    normalArr[2] = Math.max(0, (dist.normal || 2) - normalArr[0] - normalArr[1]);
+    earlyArr[1]  = Math.ceil((dist.early_oa || 1) * 0.5);
+    earlyArr[2]  = Math.max(0, (dist.early_oa || 1) - earlyArr[1]);
+    criticalArr[2] = Math.floor((dist.critical || 1) * 0.5);
+    criticalArr[3] = Math.max(0, (dist.critical || 1) - criticalArr[2]);
+  }
 
   if (cohortChartInstance) cohortChartInstance.destroy();
 
   cohortChartInstance = new Chart(ctx, {
     type: 'bar',
     data: {
-      labels,
-      datasets: [{
-        label: 'Patients',
-        data: vals,
-        backgroundColor: [
-          'rgba(16, 185, 129, 0.7)',
-          'rgba(245, 158, 11, 0.7)',
-          'rgba(244, 63, 94, 0.7)'
-        ],
-        borderColor: ['#10b981', '#f59e0b', '#f43f5e'],
-        borderWidth: 1.5,
-        borderRadius: 8
-      }]
+      labels: buckets,
+      datasets: [
+        {
+          label: 'Normal',
+          data: normalArr,
+          backgroundColor: '#cb3cff',
+          borderRadius: 6,
+          barThickness: 14,
+          stack: 'severity',
+        },
+        {
+          label: 'Early OA',
+          data: earlyArr,
+          backgroundColor: '#0866ff',
+          borderRadius: 6,
+          barThickness: 14,
+          stack: 'severity',
+        },
+        {
+          label: 'Advanced OA',
+          data: criticalArr,
+          backgroundColor: '#00c2ff',
+          borderRadius: 6,
+          barThickness: 14,
+          stack: 'severity',
+        }
+      ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       scales: {
         y: {
+          stacked: true,
           beginAtZero: true,
-          grid: { color: 'rgba(255, 255, 255, 0.06)' },
-          ticks: { color: '#94a3b8', stepSize: 1 }
+          grid: { color: 'rgba(174, 185, 225, 0.08)' },
+          ticks: { color: '#7E89AC', stepSize: 1 }
         },
         x: {
+          stacked: true,
           grid: { display: false },
-          ticks: { color: '#e2e8f0', font: { family: 'Inter', size: 11, weight: '600' } }
+          ticks: { color: '#AEB9E1', font: { family: 'Work Sans, Inter, sans-serif', size: 11, weight: '500' } }
         }
       },
-      plugins: { legend: { display: false } }
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#0B1739',
+          titleColor: '#FFFFFF',
+          bodyColor: '#AEB9E1',
+          borderColor: '#343B4F',
+          borderWidth: 1,
+        }
+      }
     }
   });
 }
@@ -3148,6 +3451,55 @@ function clearChat() {
   fetch(`${SERVER_URL}/api/chat/clear`, { method: 'DELETE' }).catch(() => {});
 }
 
+function selectAIChannel(topic, btnEl = null) {
+  const threads = document.querySelectorAll('.msg-thread-item');
+  threads.forEach(el => {
+    const matches = btnEl ? (el === btnEl) : (el.getAttribute('onclick') || '').includes(`'${topic}'`);
+    el.classList.toggle('active', matches);
+  });
+
+  const channelPrompts = {
+    general:  { title: 'Gemini Clinical AI', prompt: 'Summarize current OA risk score, KL stage, and overall knee telemetry.' },
+    risk:     { title: 'Orthopedics Triage', prompt: 'Assess KL grading severity, joint degeneration risk, and whether specialist follow-up is advised.' },
+    crepitus: { title: 'Acoustic Crepitus Lab', prompt: 'Analyze acoustic crack bursts, dominant frequency, and cartilage friction index.' },
+    gait:     { title: 'Dual IMU Gait Coach', prompt: 'Evaluate knee flexion range from 180° standing baseline and gait step symmetry.' },
+    temp:     { title: 'Thermal Inflammation', prompt: 'Review knee skin temperature elevation and bilateral thermal asymmetry.' },
+    diet:     { title: 'Clinical Nutrition', prompt: 'Recommend anti-inflammatory diet and cartilage support tailored to this OA risk profile.' },
+  };
+
+  const cfg = channelPrompts[topic] || channelPrompts.general;
+  const input = document.getElementById('chat-input');
+  if (input) {
+    input.value = cfg.prompt;
+    input.focus();
+  }
+
+  const messages = document.getElementById('chat-messages');
+  if (messages) {
+    const info = document.createElement('div');
+    info.className = 'chat-bubble assistant';
+    info.innerHTML = `<div class="chat-avatar">🤖</div><div class="chat-content"><div class="chat-text"><strong>${escapeHtml(cfg.title)}</strong> ready — press Send or edit the clinical prompt below.</div></div>`;
+    messages.appendChild(info);
+    messages.scrollTop = messages.scrollHeight;
+  }
+}
+
+function filterSidebarSearch(query) {
+  const q = (query || '').trim().toLowerCase();
+  const filterItems = (selector) => {
+    document.querySelectorAll(selector).forEach(el => {
+      if (el.classList.contains('empty-row')) return;
+      const text = (el.textContent || '').toLowerCase();
+      el.style.display = !q || text.includes(q) ? '' : 'none';
+    });
+  };
+  filterItems('#patient-grid .patient-card');
+  filterItems('#cohort-grid .patient-card');
+  filterItems('#high-risk-list > *');
+  filterItems('#log-tbody tr');
+  filterItems('.msg-thread-item');
+}
+
 function formatClinicalResponse(text) {
   return escapeHtml(text)
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
@@ -3450,6 +3802,7 @@ window.addEventListener('DOMContentLoaded', () => {
   startClock();
   initPWA();
   loadPatients();
+  loadTrend(30);
   checkLLMStatus();
 
   // Initial comparison table
@@ -3504,6 +3857,9 @@ window.generateReport             = generateReport;
 window.toggleScreeningSession     = toggleScreeningSession;
 window.startScreening             = startScreening;
 window.cancelScreening            = cancelScreening;
+window.loadTrend                  = loadTrend;
+window.selectAIChannel            = selectAIChannel;
+window.filterSidebarSearch        = filterSidebarSearch;
 
 // ── AUTH / PATIENT PROFILE MODAL ─────────────────────────────────────
 const JSKEY_USER = 'jointsense_user';
@@ -3631,10 +3987,15 @@ function continueAsGuest() {
 function _applyUserProfile(user) {
   if (!user) return;
 
-  // Update header profile pill
-  const nameEl   = document.getElementById('header-user-name');
-  const avatarEl = document.getElementById('header-user-avatar');
+  // Update header profile pill & Dashdark workspace greeting
+  const nameEl     = document.getElementById('header-user-name');
+  const avatarEl   = document.getElementById('header-user-avatar');
+  const greetingEl = document.getElementById('dash-greeting-name');
   if (nameEl) nameEl.textContent = user.is_guest ? 'Guest' : (user.name || 'Profile');
+  if (greetingEl) {
+    const first = user.is_guest ? 'Clinician' : ((user.name || 'Clinician').trim().split(/\s+/)[0] || 'Clinician');
+    greetingEl.textContent = `Welcome back, ${first}`;
+  }
   if (avatarEl) {
     const icon = user.is_guest ? '👤' : (user.gender === 'Female' ? '👩' : '👨');
     avatarEl.textContent = icon;

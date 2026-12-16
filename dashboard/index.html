@@ -8,13 +8,13 @@
 
   <!-- PWA -->
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#030712" />
+  <meta name="theme-color" content="#081028" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
 
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
@@ -28,88 +28,45 @@
 </head>
 <body>
 
-  <!-- ── HAIKEI GENERATIVE FLUID BACKDROP ──────────────────────────────── -->
+  <!-- Atmospheric Dark Navy Canvas -->
   <div class="haikei-backdrop">
     <div class="haikei-blobs"></div>
-    <svg class="haikei-svg haikei-wave-1" viewBox="0 0 900 600" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M0 320C120 280 240 380 360 360C480 340 600 200 720 220C840 240 900 300 960 320V600H0V320Z" fill="url(#haikei-grad-1)"/>
-      <defs>
-        <linearGradient id="haikei-grad-1" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="var(--color-primary)" stop-opacity="0.18"/>
-          <stop offset="100%" stop-color="var(--color-secondary)" stop-opacity="0.04"/>
-        </linearGradient>
-      </defs>
-    </svg>
-    <svg class="haikei-svg haikei-wave-2" viewBox="0 0 900 600" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M0 260C140 180 280 340 420 300C560 260 700 120 840 180C920 220 960 260 1000 280V600H0V260Z" fill="url(#haikei-grad-2)"/>
-      <defs>
-        <linearGradient id="haikei-grad-2" x1="100%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="var(--color-accent)" stop-opacity="0.12"/>
-          <stop offset="100%" stop-color="var(--color-primary)" stop-opacity="0.02"/>
-        </linearGradient>
-      </defs>
-    </svg>
     <div class="topographic-mesh"></div>
   </div>
 
-  <!-- ── HEADER (logo + status only) ────────────────────────────────── -->
-  <header class="header">
-    <a href="#" class="logo">
-      <img src="/jointsense-logo.png" alt="JointSense Logo" style="height:44px;width:auto;object-fit:contain;border-radius:8px;" />
-      <div class="logo-text">
-        <span class="logo-title">Joint<span class="accent">Sense</span></span>
-        <span class="logo-sub">MDoNER · Early Knee Screening</span>
-      </div>
-    </a>
-    <div class="india-badge" title="Proudly Made in India · Indigenous Biomedical Engineering">
-      <span class="india-flag">🇮🇳</span>
-      <span class="india-text">Proudly Made in India</span>
-    </div>
-    <div class="header-status-bar">
-      <button class="profile-pill" id="header-user-btn" onclick="openAuthModal()" title="View or Switch Patient Profile">
-        <span class="user-avatar-tiny" id="header-user-avatar">👤</span>
-        <span id="header-user-name">Login / Profile</span>
-      </button>
-      <div class="divider-v"></div>
-      <div class="status-indicator">
-        <span class="dot" id="conn-dot"></span>
-        <span id="conn-text">Connecting...</span>
-      </div>
-      <div class="divider-v"></div>
-      <div class="status-pill" id="device-pill">
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-          <rect x="1" y="3" width="10" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/>
-          <path d="M4 3V2a2 2 0 014 0v1" stroke="currentColor" stroke-width="1.2" fill="none"/>
-        </svg>
-        ESP32-S3 N16R8
-      </div>
-      <div class="status-pill" id="mode-pill">AWAITING DEVICE</div>
-      <button class="status-pill" id="pwa-install-btn" style="cursor:pointer;background:linear-gradient(135deg, rgba(34,211,238,0.25), rgba(167,139,250,0.25));border:1px solid rgba(34,211,238,0.5);color:#38bdf8;font-weight:600;display:inline-flex;align-items:center;gap:5px;transition:all 0.2s;" title="Install JointSense as Mobile App">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-        Install App
-      </button>
-    </div>
-  </header>
-
-  <!-- ── ALERT / OFFLINE BANNERS ─────────────────────────────────────── -->
-  <div class="alert-banner" id="alert-banner" style="display:none">
-    <span class="alert-icon">⚠️</span>
-    <span id="alert-text">High OA Risk Marker Detected</span>
-    <button onclick="document.getElementById('alert-banner').style.display='none'">✕</button>
-  </div>
-  <div class="offline-banner" id="offline-banner" style="display:none">
-    <span>📡 Offline Mode — Showing cached data. Live updates paused.</span>
-  </div>
-
-  <!-- ── LEFT SIDEBAR ─────────────────────────────────────────────────── -->
+  <!-- ── FULL-HEIGHT DASHDARK X LEFT SIDEBAR ──────────────────────────── -->
   <aside class="left-sidebar" id="left-sidebar">
+    <!-- Top Brand -->
+    <div class="sidebar-brand-row">
+      <a href="#" class="logo">
+        <div class="logo-mark">
+          <img src="/jointsense-logo.png" alt="JointSense" />
+        </div>
+        <div>
+          <span class="logo-title">Joint<span class="accent">Sense</span></span>
+          <span class="logo-sub">OsteoBelt v4.1</span>
+        </div>
+      </a>
+      <span class="sidebar-collapse-icon">&lt; &gt;</span>
+    </div>
 
-    <!-- Navigation Tabs -->
+    <!-- Search Bar (matching Dashdark X) -->
+    <div class="sidebar-search-wrap">
+      <svg class="sidebar-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input type="text" class="sidebar-search-input" id="sidebar-search" placeholder="Search for..." oninput="filterSidebarSearch(this.value)" />
+    </div>
+
+    <!-- Navigation -->
     <div class="sidebar-section">
-      <div class="sidebar-section-label">Navigation</div>
+      <div class="sidebar-section-label">
+        <span>Dashboard</span>
+        <span>⌄</span>
+      </div>
       <nav class="sidebar-nav">
         <button class="sidebar-nav-btn active" id="tab-btn-monitor" onclick="switchTab('monitor')">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
           Live Monitor
         </button>
         <button class="sidebar-nav-btn" id="tab-btn-patients" onclick="switchTab('patients')">
@@ -117,16 +74,16 @@
           Patients
         </button>
         <button class="sidebar-nav-btn" id="tab-btn-cohort" onclick="switchTab('cohort')">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Cohort Analytics
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+          Analytics
         </button>
         <button class="sidebar-nav-btn" id="tab-btn-spectrogram" onclick="switchTab('spectrogram')">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h2M6 8v8M10 5v14M14 9v6M18 6v12M22 10v4"/></svg>
           Spectrogram
         </button>
         <button class="sidebar-nav-btn" id="tab-btn-ai" onclick="switchTab('ai')">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8V4H8"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M2 8h20v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8Z"/><path d="M8 8v12"/><path d="M16 8v12"/><path d="M2 12h20"/></svg>
-          AI Insights
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Messages &amp; AI
         </button>
       </nav>
     </div>
@@ -135,30 +92,27 @@
     <div class="sidebar-section">
       <div class="sidebar-section-label">Patient</div>
       <select class="sidebar-select" id="patient-select" onchange="onPatientChange(this.value)">
-        <option value="PATIENT_001">Patient 001</option>
-        <option value="PATIENT_002">Patient 002</option>
+        <option value="PATIENT_001">Anita Sharma (001)</option>
+        <option value="PATIENT_002">Sunita Devi (002)</option>
         <option value="ALL">All Cohort</option>
       </select>
     </div>
 
-    <!-- Action Buttons -->
+    <!-- Quick Actions -->
     <div class="sidebar-section">
-      <div class="sidebar-section-label">Actions</div>
+      <div class="sidebar-section-label">Calibration &amp; Reports</div>
       <button class="sidebar-action-btn cal-btn" id="sidebar-zero-btn" onclick="zeroKneeCalibration()" title="Mark standing straight leg as 180°">
         <span class="btn-icon">⚖️</span> Mark 180° Stand
       </button>
       <button class="sidebar-action-btn report-btn" id="report-btn" onclick="generateReport()" title="Export PDF Clinical Report">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-        Export PDF
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        Export PDF Report
       </button>
     </div>
 
-    <!-- Hardware Connection -->
+    <!-- Hardware Bridge -->
     <div class="sidebar-section">
-      <div class="sidebar-section-label">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
-        Hardware Bridge
-      </div>
+      <div class="sidebar-section-label">Hardware Bridge</div>
       <button class="sidebar-hw-btn" id="btn-web-ble" onclick="connectWebBluetooth()" title="Direct Bluetooth LE connection">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
         Connect BLE
@@ -173,15 +127,246 @@
       </button>
     </div>
 
+    <!-- Bottom Profile Anchor (Dashdark X John Carter footer style) -->
+    <div class="sidebar-profile-card">
+      <button class="sidebar-profile-btn" id="header-user-btn" onclick="openAuthModal()" title="View or Switch Patient Profile">
+        <div class="sidebar-user-avatar" id="header-user-avatar">👤</div>
+        <div class="sidebar-user-meta">
+          <div class="sidebar-user-name" id="header-user-name">Anita Sharma</div>
+          <span class="sidebar-user-role">Patient profile</span>
+        </div>
+        <span class="sidebar-user-chev">›</span>
+      </button>
+    </div>
   </aside>
 
+  <!-- ── WORKSPACE HEADER (MATCHING DASHDARK X TOP GREETING BAR) ──────── -->
+  <header class="header">
+    <div class="header-welcome">
+      <div class="mobile-only-logo">
+        <div class="logo-mark" style="width:28px;height:28px;"><img src="/jointsense-logo.png" alt="JointSense" /></div>
+        <span class="logo-title" style="font-size:17px;">Joint<span class="accent">Sense</span></span>
+      </div>
+      <h1 class="header-greeting" id="dash-greeting-name">Welcome back, Clinician</h1>
+      <p class="header-subtitle">Measure Dual IMU knee kinematics (180° stand), crack acoustics &amp; OA progression.</p>
+    </div>
+
+    <div class="header-status-bar">
+      <div class="status-indicator">
+        <span class="dot" id="conn-dot"></span>
+        <span id="conn-text">Connecting...</span>
+      </div>
+      <div class="status-pill" id="device-pill">ESP32-S3 N16R8</div>
+      <div class="status-pill" id="mode-pill">AWAITING DEVICE</div>
+      <div class="india-badge" title="Made in India">🇮🇳 India MedTech</div>
+      <button class="status-pill" id="pwa-install-btn" style="cursor:pointer;color:#00c2ff;border-color:rgba(0,194,255,0.4);" title="Install JointSense App">Install App</button>
+      <button class="dash-btn-export" onclick="generateReport()">Export data ↓</button>
+      <button class="dash-btn-primary" onclick="toggleScreeningSession()">Create screening</button>
+    </div>
+  </header>
+
+  <!-- ── ALERT / OFFLINE BANNERS ──────────────────────────────────────── -->
+  <div class="alert-banner" id="alert-banner" style="display:none">
+    <span>⚠️</span>
+    <span id="alert-text">High OA Risk Marker Detected</span>
+    <button onclick="document.getElementById('alert-banner').style.display='none'">✕</button>
+  </div>
+  <div class="offline-banner" id="offline-banner" style="display:none">
+    <span>📡 Offline Mode — Showing cached data. Live updates paused.</span>
+  </div>
 
   <!-- ═══════════════════════════════════════════════════════════════════
-       TAB 1: LIVE MONITOR (Original Dashboard)
+       TAB 1: LIVE MONITOR
        ═══════════════════════════════════════════════════════════════════ -->
   <main class="main tab-content active" id="tab-monitor">
 
-    <!-- ── HARDWARE READINESS & SENSOR VERIFICATION BANNER ────────────── -->
+    <!-- ── TOP 4 KPI CARDS ROW (MATCHING DASHDARK X SCREENSHOT 1) ────── -->
+    <section class="dash-kpi-grid-4">
+      <div class="glass-card kpi-card">
+        <div>
+          <div class="kpi-card-top">
+            <div class="kpi-label-wrap">
+              <span class="kpi-icon-mini amber">🌡️</span>
+              <span class="kpi-label">Joint Temperature</span>
+            </div>
+            <span class="kpi-dots">···</span>
+          </div>
+          <div class="kpi-val-row">
+            <div class="kpi-value" id="kv-temp">--.-°C</div>
+            <span class="trend-pill up" id="kt-temp">Normal ↗</span>
+          </div>
+          <div class="kpi-delta" id="kd-temp">Baseline: 33.2°C</div>
+        </div>
+        <div class="kpi-bar-wrap"><div class="kpi-bar temp-bar" id="kb-temp"></div></div>
+      </div>
+
+      <div class="glass-card kpi-card">
+        <div>
+          <div class="kpi-card-top">
+            <div class="kpi-label-wrap">
+              <span class="kpi-icon-mini">🔊</span>
+              <span class="kpi-label">Acoustic Crepitus</span>
+            </div>
+            <span class="kpi-dots">···</span>
+          </div>
+          <div class="kpi-val-row">
+            <div class="kpi-value" id="kv-crepitus">0.000</div>
+            <span class="trend-pill up" id="kt-crepitus">Crack Gate ↗</span>
+          </div>
+          <div class="kpi-delta" id="kd-crepitus">Crack-Only Filter Armed</div>
+        </div>
+        <div class="kpi-bar-wrap"><div class="kpi-bar crep-bar" id="kb-crep"></div></div>
+      </div>
+
+      <div class="glass-card kpi-card">
+        <div>
+          <div class="kpi-card-top">
+            <div class="kpi-label-wrap">
+              <span class="kpi-icon-mini cyan">🦵</span>
+              <span class="kpi-label">Knee Angle (180° Stand)</span>
+            </div>
+            <span class="kpi-dots">···</span>
+          </div>
+          <div class="kpi-val-row">
+            <div class="kpi-value" id="kv-rom">180°</div>
+            <span class="trend-pill up" id="kt-rom">Upright ↗</span>
+          </div>
+          <div class="kpi-delta" id="kd-rom">Standing Straight Reference</div>
+        </div>
+        <div class="kpi-bar-wrap"><div class="kpi-bar rom-bar" id="kb-rom"></div></div>
+      </div>
+
+      <div class="glass-card kpi-card">
+        <div>
+          <div class="kpi-card-top">
+            <div class="kpi-label-wrap">
+              <span class="kpi-icon-mini green">🚶</span>
+              <span class="kpi-label">Gait Symmetry</span>
+            </div>
+            <span class="kpi-dots">···</span>
+          </div>
+          <div class="kpi-val-row">
+            <div class="kpi-value" id="kv-gait">At Rest</div>
+            <span class="trend-pill up" id="kt-gait">Steady ↗</span>
+          </div>
+          <div class="kpi-delta" id="kd-gait">Normal: 0.90–1.00</div>
+        </div>
+        <div class="kpi-bar-wrap"><div class="kpi-bar gait-bar" id="kb-gait"></div></div>
+      </div>
+    </section>
+
+    <!-- ── HERO ANALYTICS GRID: SPLINE TELEMETRY + RIGHT 2-CARD COLUMN ─── -->
+    <section class="dash-hero-grid">
+      <!-- Left: Multi-Modal Glowing Spline Telemetry -->
+      <div class="glass-card charts-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">
+              <span class="panel-dot live-dot"></span>
+              Real-Time Sensor Telemetry
+            </h2>
+            <div class="dash-legend-inline" style="margin-top:6px;">
+              <span><span class="dot-swatch" style="background:var(--color-primary)"></span>Primary Signal</span>
+              <span><span class="dot-swatch" style="background:var(--color-secondary)"></span>Comparative Marker</span>
+            </div>
+          </div>
+          <div class="chart-tabs">
+            <button class="tab-btn active" onclick="switchChart('audio')">Audio</button>
+            <button class="tab-btn" onclick="switchChart('temp')">Temp</button>
+            <button class="tab-btn" onclick="switchChart('imu')">Gait</button>
+            <button class="tab-btn" onclick="switchChart('flex')">Knee Angle</button>
+          </div>
+        </div>
+        <div class="chart-container" id="chart-audio"><canvas id="audioChart"></canvas></div>
+        <div class="chart-container hidden" id="chart-temp"><canvas id="tempChart"></canvas></div>
+        <div class="chart-container hidden" id="chart-imu"><canvas id="imuChart"></canvas></div>
+        <div class="chart-container hidden" id="chart-flex"><canvas id="flexChart"></canvas></div>
+      </div>
+
+      <!-- Right Stacked Column (Screenshot 1 & 2 Inspired) -->
+      <div class="dash-hero-right">
+        <!-- Top Right: Concentric 3-Ring OA Prediction Card -->
+        <div class="glass-card risk-card" id="risk-card">
+          <div class="risk-card-head">
+            <span class="kpi-label" style="margin:0;">OA Prediction Risk</span>
+            <span class="kpi-badge" id="risk-badge">ML + LLM</span>
+          </div>
+
+          <div class="gauge-wrap">
+            <canvas id="gauge-canvas" width="210" height="145"></canvas>
+            <div class="gauge-center-overlay">
+              <div class="gauge-value" id="gauge-value">--</div>
+              <div class="gauge-label" id="gauge-risk-level">INITIALIZING</div>
+            </div>
+          </div>
+
+          <div class="risk-badges-row">
+            <div class="kl-stage-badge" id="kl-stage-badge" style="font-size:11px;font-weight:600;padding:3px 9px;border-radius:5px;background:rgba(203,60,255,0.12);color:#cb3cff;border:1px solid rgba(203,60,255,0.35)">KL: Evaluating…</div>
+            <div class="implant-pathway-badge" id="implant-candidacy-badge" style="font-size:10.5px;color:var(--text-secondary);padding:3px 8px;">Non-Surgical Evaluation</div>
+          </div>
+
+          <!-- Concentric Ring Breakdown -->
+          <div class="ring-legend-rows">
+            <div class="ring-legend-item">
+              <span class="ring-legend-left"><span class="dot-swatch" style="background:#cb3cff"></span>Acoustic Friction</span>
+              <span class="ring-legend-val" id="ring-val-acoustic">35%</span>
+            </div>
+            <div class="ring-legend-item">
+              <span class="ring-legend-left"><span class="dot-swatch" style="background:#0866ff"></span>Dynamic Kinematics</span>
+              <span class="ring-legend-val" id="ring-val-kinematic">43%</span>
+            </div>
+            <div class="ring-legend-item">
+              <span class="ring-legend-left"><span class="dot-swatch" style="background:#00c2ff"></span>Thermal Marker</span>
+              <span class="ring-legend-val" id="ring-val-thermal">22%</span>
+            </div>
+          </div>
+
+          <!-- Active Screening Countdown Widget -->
+          <div class="screening-control-container" id="screening-control-container">
+            <button class="btn-screening-start" id="btn-screening-trigger" onclick="toggleScreeningSession()">
+              <span class="screening-btn-icon">⏱️</span>
+              <span id="screening-btn-label">Start 30s Movement Test</span>
+            </button>
+            <div class="screening-timer-display" id="screening-timer-display" style="display:none;">
+              <div class="screening-countdown-badge">
+                <span class="screening-pulse-dot"></span>
+                <span id="screening-countdown-text">Collecting: 30s remaining</span>
+              </div>
+              <div class="screening-progress-track">
+                <div class="screening-progress-bar" id="screening-progress-bar" style="width: 100%;"></div>
+              </div>
+              <div class="screening-live-stats" id="screening-live-stats">
+                <span>Cycles: <strong id="scr-stat-cycles">0</strong></span>
+                <span>ROM: <strong id="scr-stat-rom">0°</strong></span>
+                <span>Cracks: <strong id="scr-stat-bursts">0</strong></span>
+              </div>
+            </div>
+            <div class="screening-result-chip" id="screening-result-chip" style="display:none;">
+              <span>✅</span>
+              <span id="scr-result-summary">Verified ML+LLM Score: <strong>--</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Right: Session Activity & Live Pulse Bars -->
+        <div class="glass-card session-mini-card">
+          <div class="session-mini-header">
+            <span class="kpi-label" style="margin:0;">Session Telemetry</span>
+            <span class="live-green-pill">Live</span>
+          </div>
+          <div class="kpi-val-row">
+            <div class="kpi-value" id="kv-count" style="font-size:24px;">0</div>
+            <span class="kpi-delta" id="kd-normal-oa" style="margin:0;">Normal: 0 | OA: 0</span>
+          </div>
+          <div class="session-bars-wrap">
+            <canvas id="sessionBarsChart"></canvas>
+          </div>
+          <div class="kpi-bar-wrap" style="margin-top:2px;"><div class="kpi-bar count-bar" id="kb-count"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── HARDWARE READINESS BANNER ────────────────────────────────────── -->
     <section class="glass-card hw-diag-banner" id="hw-diag-banner">
       <div class="hw-diag-header">
         <div class="hw-diag-title-wrap">
@@ -192,88 +377,99 @@
           </div>
         </div>
         <div class="hw-diag-actions" id="diag-actions">
-          <button class="diag-btn primary" id="diag-btn-ble" onclick="connectWebBluetooth()">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
-            Connect Bluetooth (BLE)
-          </button>
-          <button class="diag-btn secondary" id="diag-btn-serial" onclick="connectWebSerial()">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-            Connect USB Serial
-          </button>
-          <button class="diag-btn cal-btn" id="diag-btn-zero" onclick="zeroKneeCalibration()" style="display:none" title="Mark standing straight leg as 180°">
-            ⚖️ Mark 180° Stand
-          </button>
-          <button class="diag-btn primary" id="diag-btn-screening" onclick="toggleScreeningSession()" style="display:none" title="Start guided wear & movement test">
-            ⏱️ Start 30s Screening
-          </button>
+          <button class="diag-btn primary" id="diag-btn-ble" onclick="connectWebBluetooth()">Connect Bluetooth (BLE)</button>
+          <button class="diag-btn secondary" id="diag-btn-serial" onclick="connectWebSerial()">Connect USB Serial</button>
+          <button class="diag-btn cal-btn" id="diag-btn-zero" onclick="zeroKneeCalibration()" style="display:none" title="Mark standing straight leg as 180°">⚖️ Mark 180° Stand</button>
+          <button class="diag-btn primary" id="diag-btn-screening" onclick="toggleScreeningSession()" style="display:none">⏱️ Start 30s Screening</button>
         </div>
       </div>
 
-      <!-- Sensor Functional Status Grid -->
       <div class="hw-sensor-checklist" id="hw-sensor-checklist">
         <div class="hw-check-chip" id="chk-conn">
           <span class="chk-icon">🔌</span>
-          <div class="chk-info">
-            <span class="chk-label">Connection</span>
-            <strong class="chk-val" id="chk-conn-val">Disconnected</strong>
-          </div>
-          <span class="chk-badge warn" id="chk-conn-badge">Offline</span>
+          <div class="chk-info"><span class="chk-label">Connection</span><strong class="chk-val">Disconnected</strong></div>
+          <span class="chk-badge warn">Offline</span>
         </div>
-
         <div class="hw-check-chip" id="chk-mic">
           <span class="chk-icon">🎙️</span>
-          <div class="chk-info">
-            <span class="chk-label">Acoustic (INMP441)</span>
-            <strong class="chk-val" id="chk-mic-val">Waiting...</strong>
-          </div>
-          <span class="chk-badge" id="chk-mic-badge">--</span>
+          <div class="chk-info"><span class="chk-label">Crack Mic (INMP441)</span><strong class="chk-val">Waiting...</strong></div>
+          <span class="chk-badge">--</span>
         </div>
-
         <div class="hw-check-chip" id="chk-temp">
           <span class="chk-icon">🌡️</span>
-          <div class="chk-info">
-            <span class="chk-label">Temp (DS18B20)</span>
-            <strong class="chk-val" id="chk-temp-val">Waiting...</strong>
-          </div>
-          <span class="chk-badge" id="chk-temp-badge">--</span>
+          <div class="chk-info"><span class="chk-label">Temp (DS18B20)</span><strong class="chk-val">Waiting...</strong></div>
+          <span class="chk-badge">--</span>
         </div>
-
         <div class="hw-check-chip" id="chk-imu">
           <span class="chk-icon">📐</span>
-          <div class="chk-info">
-            <span class="chk-label">Gait Kinematics</span>
-            <strong class="chk-val" id="chk-imu-val">Waiting...</strong>
-          </div>
-          <span class="chk-badge" id="chk-imu-badge">--</span>
+          <div class="chk-info"><span class="chk-label">Gait Kinematics</span><strong class="chk-val">Waiting...</strong></div>
+          <span class="chk-badge">--</span>
         </div>
-
         <div class="hw-check-chip" id="chk-flex">
           <span class="chk-icon">🦵</span>
-          <div class="chk-info">
-            <span class="chk-label">Dual IMU Goniometer</span>
-            <strong class="chk-val" id="chk-flex-val">Waiting...</strong>
-          </div>
-          <span class="chk-badge" id="chk-flex-badge">--</span>
+          <div class="chk-info"><span class="chk-label">Dual IMU (180° Ref)</span><strong class="chk-val">Waiting...</strong></div>
+          <span class="chk-badge">--</span>
         </div>
-
         <div class="hw-check-chip" id="chk-bat">
           <span class="chk-icon">🔋</span>
-          <div class="chk-info">
-            <span class="chk-label">Battery Power</span>
-            <strong class="chk-val" id="chk-bat-val">Waiting...</strong>
-          </div>
-          <span class="chk-badge" id="chk-bat-badge">--</span>
+          <div class="chk-info"><span class="chk-label">Battery Power</span><strong class="chk-val">Waiting...</strong></div>
+          <span class="chk-badge">--</span>
         </div>
       </div>
     </section>
 
-    <!-- ── SENIOR CITIZEN EASY VIEW SUMMARY (50+ PATIENT CARD) ────────── -->
+    <!-- ── 3D KNEE JOINT & RADAR BIOMETRIC SIGNATURE ────────────────────── -->
+    <section class="viewport-row">
+      <div class="glass-card" style="padding: 18px;">
+        <div class="panel-header">
+          <h2 class="panel-title">
+            <span class="panel-dot live-dot"></span>
+            3D Biomechanical Knee &amp; Wearable Sensor Rig
+          </h2>
+          <span class="panel-subtitle">Real-time 3D Dual IMU Flexion &amp; Thermal Heatmap</span>
+        </div>
+        <div class="three-container">
+          <canvas id="knee-canvas"></canvas>
+          <div class="three-overlay">
+            <div class="three-badge-group">
+              <div class="three-badge"><span>Joint Angle:</span><strong id="hud-angle">180°</strong></div>
+              <div class="three-badge"><span>Capsule Heatmap:</span><strong id="hud-temp" style="color: var(--color-success)">33.2°C (Norm)</strong></div>
+              <div class="three-badge"><span>Acoustic Wave:</span><strong id="hud-crep">Inactive</strong></div>
+            </div>
+            <div class="three-controls">
+              <button class="three-btn" id="btn-reset-cam" title="Reset 3D Camera">↺</button>
+              <button class="three-btn" id="btn-wireframe" title="Toggle Wireframe">◇</button>
+              <button class="three-btn" id="btn-autorotate" title="Toggle Auto-Rotate">▶</button>
+            </div>
+          </div>
+          <div class="three-legend-hud">
+            <span>Drag to Rotate · Scroll to Zoom · Right Click to Pan</span>
+            <span>Femur / Patella / Tibia · Anterior Dual MPU-6050</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card" style="padding: 18px; display: flex; flex-direction: column;">
+        <div class="panel-header">
+          <h2 class="panel-title">Biometric Joint Signature</h2>
+          <span class="panel-subtitle">Current vs Normal vs OA</span>
+        </div>
+        <div class="radar-wrap" style="flex: 1;"><canvas id="radarChart"></canvas></div>
+        <div class="radar-legend">
+          <span><span class="legend-dot" style="background:var(--color-primary)"></span>Patient</span>
+          <span><span class="legend-dot" style="background:var(--color-success)"></span>Normal</span>
+          <span><span class="legend-dot" style="background:var(--color-accent)"></span>Early OA</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── SENIOR PATIENT OVERVIEW SUMMARY ──────────────────────────────── -->
     <section class="senior-patient-card glass-card" id="senior-health-card">
       <div class="senior-card-header">
         <div class="senior-avatar-wrap">
           <div class="senior-avatar" id="senior-avatar-icon">🧓</div>
           <div>
-            <div class="senior-welcome-label">Knee Health Overview</div>
+            <div class="senior-welcome-label">Patient Knee Summary</div>
             <h2 class="senior-patient-name" id="senior-patient-display-name">Anita Sharma (Age 58)</h2>
           </div>
         </div>
@@ -290,8 +486,8 @@
       <div class="senior-vitals-grid">
         <div class="senior-vital-box">
           <span class="senior-vital-icon">🦵</span>
-          <span class="senior-vital-name">Knee Flexibility</span>
-          <span class="senior-vital-val" id="senior-vital-bend">--°</span>
+          <span class="senior-vital-name">Knee Angle</span>
+          <span class="senior-vital-val" id="senior-vital-bend">180°</span>
           <span class="senior-vital-tag" id="senior-vital-bend-tag">Awaiting Signal</span>
         </div>
         <div class="senior-vital-box">
@@ -315,14 +511,14 @@
       </div>
 
       <div class="senior-quick-actions">
-        <button class="senior-action-btn primary" onclick="generateReport()">
-          <span>📄</span> Download Doctor Report (PDF)
-        </button>
-        <button class="senior-action-btn accent" onclick="toggleScreeningSession()" id="senior-screening-btn">
+        <button class="senior-action-btn primary" onclick="toggleScreeningSession()" id="senior-screening-btn">
           <span>⏱️</span> <span id="senior-screening-btn-text">Start 30s Knee Test</span>
         </button>
-        <button class="senior-action-btn secondary" onclick="switchTab('ai')">
-          <span>🏃</span> View Knee Exercises
+        <button class="senior-action-btn secondary" onclick="generateReport()">
+          <span>📄</span> Download PDF Report
+        </button>
+        <button class="senior-action-btn accent" onclick="switchTab('ai')">
+          <span>🏃</span> Rehab Exercises
         </button>
         <button class="senior-action-btn accent" onclick="connectWebBluetooth()" id="senior-connect-btn">
           <span>📡</span> <span id="senior-connect-text">Connect OsteoBelt</span>
@@ -330,170 +526,12 @@
       </div>
     </section>
 
-    <!-- ── KPI CARDS ──────────────────────────────────────────────────── -->
-    <section class="kpi-row">
-      <div class="glass-card risk-card" id="risk-card">
-        <div class="kpi-label">OA Prediction Risk</div>
-        <div class="gauge-wrap">
-          <canvas id="gauge-canvas" width="180" height="100"></canvas>
-          <div class="gauge-value" id="gauge-value">--</div>
-          <div class="gauge-label" id="gauge-risk-level">INITIALIZING</div>
-        </div>
-        <div class="kpi-badge" id="risk-badge">—</div>
-        <div class="kl-stage-badge" id="kl-stage-badge" style="margin-top:6px;font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.06);text-align:center;color:#38bdf8;border:1px solid rgba(56,189,248,0.3)">KL: Evaluating…</div>
-        <div class="implant-pathway-badge" id="implant-candidacy-badge" style="font-size:10px;color:#94a3b8;margin-top:3px;text-align:center;line-height:1.2" title="Biorad Medisys Clinical & High-Flex Implant Pathway">Biorad Medisys: Evaluating</div>
-        
-        <!-- Active Screening Controller & Countdown Box -->
-        <div class="screening-control-container" id="screening-control-container">
-          <button class="btn-screening-start" id="btn-screening-trigger" onclick="toggleScreeningSession()" title="Start an estimated seconds wear & movement test to compute accurate ML+LLM OA score">
-            <span class="screening-btn-icon">⏱️</span>
-            <span id="screening-btn-label">Start 30s Movement Test</span>
-          </button>
-          <div class="screening-timer-display" id="screening-timer-display" style="display:none;">
-            <div class="screening-countdown-badge">
-              <span class="screening-pulse-dot"></span>
-              <span id="screening-countdown-text">Collecting: 30s remaining</span>
-            </div>
-            <div class="screening-progress-track">
-              <div class="screening-progress-bar" id="screening-progress-bar" style="width: 100%;"></div>
-            </div>
-            <div class="screening-live-stats" id="screening-live-stats">
-              <span>Cycles: <strong id="scr-stat-cycles">0</strong></span>
-              <span>ROM: <strong id="scr-stat-rom">0°</strong></span>
-              <span>Bursts: <strong id="scr-stat-bursts">0</strong></span>
-            </div>
-          </div>
-          <div class="screening-result-chip" id="screening-result-chip" style="display:none;">
-            <span class="scr-check">✅</span>
-            <span id="scr-result-summary">Verified ML+LLM Score: <strong>--</strong></span>
-          </div>
-        </div>
-      </div>
-      <div class="glass-card kpi-card">
-        <div>
-          <div class="kpi-icon temp-icon">🌡️</div>
-          <div class="kpi-label">Joint Temperature</div>
-          <div class="kpi-value" id="kv-temp">--.-°C</div>
-          <div class="kpi-delta" id="kd-temp">Baseline: 33.2°C</div>
-        </div>
-        <div class="kpi-bar-wrap"><div class="kpi-bar temp-bar" id="kb-temp"></div></div>
-      </div>
-      <div class="glass-card kpi-card">
-        <div>
-          <div class="kpi-icon">🔊</div>
-          <div class="kpi-label">Acoustic Crepitus</div>
-          <div class="kpi-value" id="kv-crepitus">-.-</div>
-          <div class="kpi-delta" id="kd-crepitus">300-800Hz Resonance</div>
-        </div>
-        <div class="kpi-bar-wrap"><div class="kpi-bar crep-bar" id="kb-crep"></div></div>
-      </div>
-      <div class="glass-card kpi-card">
-        <div>
-          <div class="kpi-icon">🦵</div>
-          <div class="kpi-label">Flexion Angle &amp; ROM</div>
-          <div class="kpi-value" id="kv-rom">--°</div>
-          <div class="kpi-delta" id="kd-rom">Normal: 90–130°</div>
-        </div>
-        <div class="kpi-bar-wrap"><div class="kpi-bar rom-bar" id="kb-rom"></div></div>
-      </div>
-      <div class="glass-card kpi-card">
-        <div>
-          <div class="kpi-icon">🚶</div>
-          <div class="kpi-label">Gait Symmetry</div>
-          <div class="kpi-value" id="kv-gait">-.-</div>
-          <div class="kpi-delta" id="kd-gait">Normal: 0.90–1.00</div>
-        </div>
-        <div class="kpi-bar-wrap"><div class="kpi-bar gait-bar" id="kb-gait"></div></div>
-      </div>
-      <div class="glass-card kpi-card">
-        <div>
-          <div class="kpi-icon">📊</div>
-          <div class="kpi-label">Session Telemetry</div>
-          <div class="kpi-value" id="kv-count">0</div>
-          <div class="kpi-delta" id="kd-normal-oa">Normal: 0 | OA: 0</div>
-        </div>
-        <div class="kpi-bar-wrap"><div class="kpi-bar count-bar" id="kb-count"></div></div>
-      </div>
-    </section>
-
-    <!-- ── 3D KNEE JOINT & BIOMECHANICAL VISUALIZER ─────────────────── -->
-    <section class="viewport-row">
-      <div class="glass-card" style="padding: 16px;">
-        <div class="panel-header" style="margin-bottom: 12px;">
-          <h2 class="panel-title">
-            <span class="panel-dot live-dot"></span>
-            3D Biomechanical Knee &amp; Wearable Sensor Rig
-          </h2>
-          <span class="panel-subtitle">Interactive WebGL · Flexion &amp; Thermal Heatmap</span>
-        </div>
-        <div class="three-container">
-          <canvas id="knee-canvas"></canvas>
-          <div class="three-overlay">
-            <div class="three-badge-group">
-              <div class="three-badge"><span>Joint Angle:</span><strong id="hud-angle">112°</strong></div>
-              <div class="three-badge"><span>Capsule Heatmap:</span><strong id="hud-temp" style="color: var(--color-success)">33.2°C (Norm)</strong></div>
-              <div class="three-badge"><span>Acoustic Wave:</span><strong id="hud-crep">Inactive</strong></div>
-            </div>
-            <div class="three-controls">
-              <button class="three-btn" id="btn-reset-cam" title="Reset 3D Camera">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-              </button>
-              <button class="three-btn" id="btn-wireframe" title="Toggle Wireframe Mesh">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21 16-9 5-9-5V8l9-5 9 5v8z"/><path d="M12 3v18"/><path d="m3 8 9 5 9-5"/><path d="m3 16 9-5 9 5"/></svg>
-              </button>
-              <button class="three-btn" id="btn-autorotate" title="Toggle Orbit Auto-Rotation">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-              </button>
-            </div>
-          </div>
-          <div class="three-legend-hud">
-            <span>🖱️ Drag to Rotate · Scroll to Zoom · Right Click to Pan</span>
-            <span>Femur / Patella / Tibia &amp; Smart Exoskeleton</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Multi-Sensor Radar Comparison -->
-      <div class="glass-card" style="padding: 20px; display: flex; flex-direction: column;">
-        <div class="panel-header">
-          <h2 class="panel-title">🕸️ Multi-Sensor Biometric Radar</h2>
-          <span class="panel-subtitle">Normalized Joint Signature</span>
-        </div>
-        <div class="radar-wrap" style="flex: 1;">
-          <canvas id="radarChart"></canvas>
-        </div>
-        <div class="radar-legend">
-          <span class="legend-dot" style="background:var(--color-primary)"></span> Current Patient
-          <span class="legend-dot" style="background:var(--color-success)"></span> Normal Reference
-          <span class="legend-dot" style="background:var(--color-accent)"></span> OA Reference
-        </div>
-      </div>
-    </section>
-
-    <!-- ── MIDDLE ROW: CHARTS + COMPARISON ─────────────────────────── -->
+    <!-- ── BASELINE COMPARISON & RISK PROGRESSION TREND ─────────────────── -->
     <section class="charts-row">
-      <div class="glass-card charts-panel">
-        <div class="panel-header">
-          <h2 class="panel-title">
-            <span class="panel-dot live-dot"></span>
-            Real-Time Sensor Telemetry
-          </h2>
-          <div class="chart-tabs">
-            <button class="tab-btn active" onclick="switchChart('audio')">🔊 Audio</button>
-            <button class="tab-btn" onclick="switchChart('temp')">🌡️ Temp</button>
-            <button class="tab-btn" onclick="switchChart('imu')">📐 Kinematics</button>
-            <button class="tab-btn" onclick="switchChart('flex')">🦵 Dual IMU</button>
-          </div>
-        </div>
-        <div class="chart-container" id="chart-audio"><canvas id="audioChart"></canvas></div>
-        <div class="chart-container hidden" id="chart-temp"><canvas id="tempChart"></canvas></div>
-        <div class="chart-container hidden" id="chart-imu"><canvas id="imuChart"></canvas></div>
-        <div class="chart-container hidden" id="chart-flex"><canvas id="flexChart"></canvas></div>
-      </div>
       <div class="glass-card comparison-panel">
         <div class="panel-header">
-          <h2 class="panel-title">📊 Baseline Comparison</h2>
-          <span class="panel-subtitle">Current vs Healthy vs OA Baseline</span>
+          <h2 class="panel-title">Clinical Baseline Comparison</h2>
+          <span class="panel-subtitle">Live vs Normal vs OA Reference</span>
         </div>
         <div class="comp-legend">
           <div class="comp-legend-item"><span class="legend-dot bar-current"></span> Live</div>
@@ -502,86 +540,83 @@
         </div>
         <div class="comparison-grid" id="comparison-grid"></div>
       </div>
-    </section>
 
-    <!-- ── TREND CHART (inside monitor tab) ──────────────────────────── -->
-    <section class="glass-card trend-panel">
-      <div class="panel-header">
-        <h2 class="panel-title">📈 Risk Progression Trend</h2>
-        <div class="trend-controls">
-          <button class="tab-btn" onclick="loadTrend(7)" id="trend-7">7d</button>
-          <button class="tab-btn active" onclick="loadTrend(30)" id="trend-30">30d</button>
-          <span class="trend-badge" id="trend-direction-badge">—</span>
+      <div class="glass-card trend-panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Risk Progression Trend</h2>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button class="tab-btn" onclick="loadTrend(7)" id="trend-7">7d</button>
+            <button class="tab-btn active" onclick="loadTrend(30)" id="trend-30">30d</button>
+            <span class="trend-pill up" id="trend-direction-badge">Stable</span>
+          </div>
         </div>
-      </div>
-      <div class="chart-container" style="height: 180px;">
-        <canvas id="trendChart"></canvas>
+        <div class="chart-container" style="height: 230px;"><canvas id="trendChart"></canvas></div>
       </div>
     </section>
 
-    <!-- ── SENSOR HARDWARE TILES ─────────────────────────────────────── -->
+    <!-- ── SENSOR HARDWARE TILES ────────────────────────────────────────── -->
     <section class="sensor-cards-row">
-      <div class="glass-card sensor-card mic-card">
+      <div class="glass-card sensor-card">
         <div class="sensor-icon">🎙️</div>
         <div class="sensor-name">INMP441 Microphone</div>
-        <div class="sensor-detail">I2S Interface · GPIO 1/2/3</div>
+        <div class="sensor-detail">I2S Crack-Only · GPIO 1/2/3</div>
         <div class="sensor-values">
           <div class="sv-item"><span>RMS</span><strong id="sv-rms">--</strong></div>
           <div class="sv-item"><span>Freq</span><strong id="sv-freq">-- Hz</strong></div>
           <div class="sv-item"><span>Crep.</span><strong id="sv-crep">--</strong></div>
         </div>
-        <div class="sensor-status" id="ss-mic">○&nbsp;Waiting for device...</div>
+        <div class="sensor-status" id="ss-mic">○ Waiting for device...</div>
       </div>
-      <div class="glass-card sensor-card temp-sensor-card">
+      <div class="glass-card sensor-card">
         <div class="sensor-icon">🌡️</div>
         <div class="sensor-name">DS18B20 Skin Temp</div>
-        <div class="sensor-detail">1-Wire Interface · GPIO 5</div>
+        <div class="sensor-detail">1-Wire · GPIO 5</div>
         <div class="sensor-values">
           <div class="sv-item"><span>Joint</span><strong id="sv-joint-t">-- °C</strong></div>
           <div class="sv-item"><span>Ambient</span><strong id="sv-amb-t">-- °C</strong></div>
-          <div class="sv-item"><span>Δ Temp</span><strong id="sv-temp-d">-- °C</strong></div>
+          <div class="sv-item"><span>Delta</span><strong id="sv-temp-d">-- °C</strong></div>
         </div>
-        <div class="sensor-status" id="ss-temp">○&nbsp;Waiting for device...</div>
+        <div class="sensor-status" id="ss-temp">○ Waiting for device...</div>
       </div>
-      <div class="glass-card sensor-card imu-card">
+      <div class="glass-card sensor-card">
         <div class="sensor-icon">📐</div>
-        <div class="sensor-name">Gait &amp; Kinematics</div>
-        <div class="sensor-detail">I2C · GPIO 8/9 · 100 Hz Fusion</div>
+        <div class="sensor-name">Gait Kinematics</div>
+        <div class="sensor-detail">I2C · GPIO 8/9 · 100 Hz</div>
         <div class="sensor-values">
           <div class="sv-item"><span>AccX</span><strong id="sv-ax">--</strong></div>
-          <div class="sv-item"><span>Gyro°</span><strong id="sv-gy">--</strong></div>
+          <div class="sv-item"><span>ROM°</span><strong id="sv-gy">--</strong></div>
           <div class="sv-item"><span>Symm.</span><strong id="sv-sym">--</strong></div>
         </div>
-        <div class="sensor-status" id="ss-imu">○&nbsp;Waiting for device...</div>
+        <div class="sensor-status" id="ss-imu">○ Waiting for device...</div>
       </div>
-      <div class="glass-card sensor-card flex-card">
+      <div class="glass-card sensor-card">
         <div class="sensor-icon">🦵</div>
-        <div class="sensor-name">Dual IMU Goniometer</div>
-        <div class="sensor-detail">Kinematic Chain · Thigh (0x68) + Shank (0x69)</div>
+        <div class="sensor-name">Dual IMU (180° Ref)</div>
+        <div class="sensor-detail">Thigh 0x68 + Shank 0x69</div>
         <div class="sensor-values">
-          <div class="sv-item"><span>Angle</span><strong id="sv-angle">-- °</strong></div>
+          <div class="sv-item"><span>Angle</span><strong id="sv-angle">180°</strong></div>
           <div class="sv-item"><span>Stiff.</span><strong id="sv-stiff">--</strong></div>
           <div class="sv-item"><span>ROM</span><strong id="sv-rom2">--</strong></div>
         </div>
-        <div class="sensor-status" id="ss-flex">○&nbsp;Waiting for device...</div>
+        <div class="sensor-status" id="ss-flex">○ Waiting for device...</div>
       </div>
-      <div class="glass-card sensor-card esp-card">
+      <div class="glass-card sensor-card">
         <div class="sensor-icon">🔌</div>
         <div class="sensor-name">ESP32-S3 OsteoBelt</div>
-        <div class="sensor-detail">WiFi 802.11b/g/n · BLE 5.0</div>
+        <div class="sensor-detail">WiFi · BLE 5.0 · USB</div>
         <div class="sensor-values">
           <div class="sv-item"><span>Bus</span><strong id="sv-mode">Offline</strong></div>
           <div class="sv-item"><span>Samples</span><strong id="sv-samples">0</strong></div>
           <div class="sv-item"><span>Battery</span><strong id="sv-rate">--%</strong></div>
         </div>
-        <div class="sensor-status" id="ss-esp">○&nbsp;Offline</div>
+        <div class="sensor-status" id="ss-esp">○ Offline</div>
       </div>
     </section>
 
-    <!-- ── CLINICAL LOG TABLE ─────────────────────────────────────────── -->
+    <!-- ── CLINICAL TELEMETRY LOG ───────────────────────────────────────── -->
     <section class="glass-card log-panel">
       <div class="panel-header">
-        <h2 class="panel-title">📋 Clinical Telemetry &amp; Inference Log</h2>
+        <h2 class="panel-title">Clinical Telemetry &amp; Inference Log</h2>
         <button class="btn-clear" onclick="clearLog()">Clear History</button>
       </div>
       <div class="log-table-wrap">
@@ -589,7 +624,7 @@
           <thead>
             <tr>
               <th>Time</th><th>Patient</th><th>Classification</th>
-              <th>Risk Score</th><th>Joint Temp</th><th>Flex ROM</th><th>Crepitus</th>
+              <th>Risk Score</th><th>Joint Temp</th><th>Knee Angle</th><th>Crepitus</th>
             </tr>
           </thead>
           <tbody id="log-tbody">
@@ -598,7 +633,6 @@
         </table>
       </div>
     </section>
-
   </main>
 
   <!-- ═══════════════════════════════════════════════════════════════════
@@ -606,15 +640,11 @@
        ═══════════════════════════════════════════════════════════════════ -->
   <main class="main tab-content" id="tab-patients">
     <div class="tab-hero">
-      <h1 class="tab-hero-title">👤 Patient Profile Manager</h1>
-      <p class="tab-hero-sub">Add, edit, and track patient demographic and clinical profiles</p>
-      <button class="btn btn-demo" id="add-patient-btn" onclick="openPatientForm(null)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        Add New Patient
-      </button>
+      <h1 class="tab-hero-title">Patient Profile Manager</h1>
+      <p class="tab-hero-sub">Add, edit, and track patient demographic and OA staging profiles</p>
+      <button class="btn btn-demo" id="add-patient-btn" onclick="openPatientForm(null)">+ Add Patient</button>
     </div>
 
-    <!-- Patient Form Modal (hidden by default) -->
     <div class="modal-overlay" id="patient-modal" style="display:none">
       <div class="modal-card">
         <div class="modal-header">
@@ -624,55 +654,28 @@
         <form class="patient-form" id="patient-form" onsubmit="savePatient(event)">
           <input type="hidden" id="pf-id" name="patient_id" />
           <div class="form-row">
-            <div class="form-group">
-              <label>Full Name *</label>
-              <input type="text" id="pf-name" name="name" required placeholder="e.g. Anita Sharma" />
-            </div>
-            <div class="form-group">
-              <label>Patient ID</label>
-              <input type="text" id="pf-pid" placeholder="Auto-generated if empty" />
-            </div>
+            <div class="form-group"><label>Full Name *</label><input type="text" id="pf-name" name="name" required placeholder="e.g. Anita Sharma" /></div>
+            <div class="form-group"><label>Patient ID</label><input type="text" id="pf-pid" placeholder="Auto-generated if empty" /></div>
           </div>
           <div class="form-row">
-            <div class="form-group">
-              <label>Age</label>
-              <input type="number" id="pf-age" name="age" min="10" max="100" placeholder="e.g. 58" />
-            </div>
+            <div class="form-group"><label>Age</label><input type="number" id="pf-age" name="age" min="10" max="100" placeholder="58" /></div>
             <div class="form-group">
               <label>Gender</label>
-              <select id="pf-gender" name="gender">
-                <option value="">Select</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
+              <select id="pf-gender" name="gender"><option value="">Select</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select>
             </div>
-            <div class="form-group">
-              <label>BMI (kg/m²)</label>
-              <input type="number" id="pf-bmi" name="bmi" step="0.1" min="10" max="60" placeholder="e.g. 26.4" />
-            </div>
+            <div class="form-group"><label>BMI</label><input type="number" id="pf-bmi" name="bmi" step="0.1" min="10" max="60" placeholder="26.4" /></div>
           </div>
           <div class="form-row">
             <div class="form-group">
               <label>KL OA Grade</label>
               <select id="pf-grade" name="oa_grade">
-                <option value="Unknown">Unknown</option>
-                <option value="0">Grade 0 (Normal)</option>
-                <option value="1">Grade 1 (Doubtful)</option>
-                <option value="2">Grade 2 (Mild)</option>
-                <option value="3">Grade 3 (Moderate)</option>
-                <option value="4">Grade 4 (Severe)</option>
+                <option value="Unknown">Unknown</option><option value="0">Grade 0</option><option value="1">Grade 1</option>
+                <option value="2">Grade 2</option><option value="3">Grade 3</option><option value="4">Grade 4</option>
               </select>
             </div>
-            <div class="form-group">
-              <label>Comorbidities</label>
-              <input type="text" id="pf-comorbid" name="comorbidities" placeholder="e.g. diabetes, obesity" />
-            </div>
+            <div class="form-group"><label>Comorbidities</label><input type="text" id="pf-comorbid" name="comorbidities" placeholder="e.g. diabetes" /></div>
           </div>
-          <div class="form-group">
-            <label>Clinical Notes</label>
-            <textarea id="pf-notes" name="notes" rows="3" placeholder="Symptoms, complaints, relevant history..."></textarea>
-          </div>
+          <div class="form-group"><label>Clinical Notes</label><textarea id="pf-notes" name="notes" rows="3" placeholder="Symptoms, history..."></textarea></div>
           <div class="form-actions">
             <button type="button" class="btn-secondary" onclick="closePatientForm()">Cancel</button>
             <button type="submit" class="btn btn-demo">Save Patient</button>
@@ -681,46 +684,45 @@
       </div>
     </div>
 
-    <!-- Patient Grid -->
     <div class="patient-grid" id="patient-grid">
-      <div class="loading-placeholder">
-        <div class="spinner"></div>
-        <span>Loading patients...</span>
-      </div>
+      <div class="loading-placeholder"><div class="spinner"></div><span>Loading patients...</span></div>
     </div>
   </main>
 
   <!-- ═══════════════════════════════════════════════════════════════════
-       TAB 3: MULTI-PATIENT COHORT DASHBOARD
+       TAB 3: COHORT ANALYTICS (DASHDARK X ANALYTICS STYLE)
        ═══════════════════════════════════════════════════════════════════ -->
   <main class="main tab-content" id="tab-cohort">
     <div class="tab-hero">
-      <h1 class="tab-hero-title">🌐 Multi-Patient Cohort</h1>
-      <p class="tab-hero-sub">Population-level OA risk analytics and patient comparison</p>
+      <h1 class="tab-hero-title">Analytics &amp; Cohort Overview</h1>
+      <p class="tab-hero-sub">Population-level Kellgren-Lawrence distribution and clinical risk metrics</p>
     </div>
 
-    <!-- Cohort KPI Row -->
-    <section class="kpi-row" id="cohort-kpi-row">
-      <div class="glass-card kpi-card"><div><div class="kpi-icon">👥</div><div class="kpi-label">Total Patients</div><div class="kpi-value" id="cohort-pt-count">—</div></div></div>
-      <div class="glass-card kpi-card"><div><div class="kpi-icon">⚠️</div><div class="kpi-label">High Risk Patients</div><div class="kpi-value" id="cohort-highrisk">—</div></div></div>
-      <div class="glass-card kpi-card"><div><div class="kpi-icon">📊</div><div class="kpi-label">Total Sessions</div><div class="kpi-value" id="cohort-sessions">—</div></div></div>
-      <div class="glass-card kpi-card"><div><div class="kpi-icon">🦴</div><div class="kpi-label">OA Readings</div><div class="kpi-value" id="cohort-oa">—</div></div></div>
+    <section class="dash-kpi-grid-4" id="cohort-kpi-row">
+      <div class="glass-card kpi-card"><div><div class="kpi-label">Total Patients</div><div class="kpi-value" id="cohort-pt-count">—</div></div></div>
+      <div class="glass-card kpi-card"><div><div class="kpi-label">High Risk Patients</div><div class="kpi-value" id="cohort-highrisk">—</div></div></div>
+      <div class="glass-card kpi-card"><div><div class="kpi-label">Total Sessions</div><div class="kpi-value" id="cohort-sessions">—</div></div></div>
+      <div class="glass-card kpi-card"><div><div class="kpi-label">OA Readings</div><div class="kpi-value" id="cohort-oa">—</div></div></div>
     </section>
 
     <section class="charts-row">
-      <!-- Population Chart -->
-      <div class="glass-card" style="padding: 20px;">
-        <div class="panel-header"><h2 class="panel-title">📊 Population Risk Distribution</h2></div>
-        <div class="chart-container" style="height: 220px;"><canvas id="cohortChart"></canvas></div>
+      <div class="glass-card">
+        <div class="panel-header">
+          <h2 class="panel-title">Severity Distribution by Patient Stage</h2>
+          <div class="dash-legend-inline">
+            <span><span class="dot-swatch" style="background:#cb3cff"></span>Normal</span>
+            <span><span class="dot-swatch" style="background:#0866ff"></span>Early OA</span>
+            <span><span class="dot-swatch" style="background:#00c2ff"></span>Advanced</span>
+          </div>
+        </div>
+        <div class="chart-container" style="height: 240px;"><canvas id="cohortChart"></canvas></div>
       </div>
-      <!-- Top 3 High Risk -->
-      <div class="glass-card" style="padding: 20px;">
-        <div class="panel-header"><h2 class="panel-title">🚨 High Risk Patients</h2></div>
+      <div class="glass-card">
+        <div class="panel-header"><h2 class="panel-title">Priority High-Risk Patients</h2></div>
         <div id="high-risk-list" class="high-risk-list"></div>
       </div>
     </section>
 
-    <!-- Cohort Patient Grid -->
     <div class="cohort-grid" id="cohort-grid"></div>
   </main>
 
@@ -729,116 +731,112 @@
        ═══════════════════════════════════════════════════════════════════ -->
   <main class="main tab-content" id="tab-spectrogram">
     <div class="tab-hero">
-      <h1 class="tab-hero-title">🔊 Acoustic Spectrogram Viewer</h1>
-      <p class="tab-hero-sub">Real-time FFT waterfall of joint sounds for crepitus frequency analysis</p>
+      <h1 class="tab-hero-title">Acoustic Crack &amp; Crepitus Spectrogram</h1>
+      <p class="tab-hero-sub">Real-time Goertzel FFT waterfall of INMP441 crack bursts (amber/magenta highlight)</p>
     </div>
 
     <section class="spectrogram-layout">
-      <!-- Waterfall Canvas -->
       <div class="glass-card spectrogram-card">
         <div class="panel-header">
-          <h2 class="panel-title">
-            <span class="panel-dot live-dot" id="spec-live-dot"></span>
-            Crepitus Waterfall
-          </h2>
+          <h2 class="panel-title"><span class="panel-dot live-dot" id="spec-live-dot"></span>Crepitus Waterfall</h2>
           <div class="spec-controls">
-            <button class="btn btn-hw-ble" id="spec-ble-btn" onclick="toggleESP32BleSpectrogram()" title="Stream from INMP441 on ESP32-S3 via BLE ..def3">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
-              ESP32 Mic (BLE)
-            </button>
-            <button class="btn btn-demo" id="spec-mic-btn" onclick="toggleMicSpectrogram()">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-              Browser Mic
-            </button>
-            <button class="btn btn-secondary" onclick="toggleSimulatedSpectrogram()">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              Simulate
-            </button>
+            <button class="btn btn-hw-ble" id="spec-ble-btn" onclick="toggleESP32BleSpectrogram()">ESP32 Mic (BLE)</button>
+            <button class="btn btn-demo" id="spec-mic-btn" onclick="toggleMicSpectrogram()">Browser Mic</button>
+            <button class="btn btn-secondary" onclick="toggleSimulatedSpectrogram()">Simulate</button>
           </div>
         </div>
         <div class="spectrogram-container">
           <canvas id="spectrogram-canvas"></canvas>
           <div class="spectrogram-y-labels">
             <span>8kHz</span><span>4kHz</span><span>2kHz</span>
-            <span class="crep-label">800Hz</span>
-            <span class="crep-label">300Hz</span>
+            <span class="crep-label">800Hz</span><span class="crep-label">300Hz</span>
             <span>100Hz</span><span>0Hz</span>
           </div>
-          <!-- Crepitus band markers -->
           <div class="crep-band-marker" id="crep-band-high" style="bottom: 55%;"></div>
           <div class="crep-band-marker" id="crep-band-low"  style="bottom: 20%;"></div>
         </div>
         <div class="spectrogram-legend">
-          <span class="spec-legend-item"><span class="spec-dot" style="background:#000"></span> Silent</span>
-          <span class="spec-legend-item"><span class="spec-dot" style="background:#1e3a5f"></span> Low</span>
-          <span class="spec-legend-item"><span class="spec-dot" style="background:#0c7ae0"></span> Medium</span>
-          <span class="spec-legend-item"><span class="spec-dot" style="background:#22d3ee"></span> High</span>
-          <span class="spec-legend-item"><span class="spec-dot" style="background:#f59e0b"></span> Crepitus</span>
-          <span class="spec-legend-item"><span class="spec-dot" style="background:#f43f5e"></span> Peak</span>
-          <span style="margin-left:auto;opacity:0.6;font-size:11px">← Time scroll (older) · Frequency →</span>
+          <span class="spec-legend-item"><span class="spec-dot" style="background:#04091b"></span> Silent</span>
+          <span class="spec-legend-item"><span class="spec-dot" style="background:#00c2ff"></span> Burst</span>
+          <span class="spec-legend-item"><span class="spec-dot" style="background:#cb3cff"></span> Crepitus</span>
+          <span class="spec-legend-item"><span class="spec-dot" style="background:#ff5a65"></span> Peak</span>
         </div>
       </div>
 
-      <!-- Spectrogram HUD -->
       <div class="glass-card spectrogram-hud">
-        <div class="panel-header"><h2 class="panel-title">📊 Frequency Analysis</h2></div>
-
+        <div class="panel-header"><h2 class="panel-title">Frequency Analysis</h2></div>
         <div class="spec-hud-grid">
-          <div class="spec-hud-item">
-            <div class="spec-hud-label">Dominant Freq</div>
-            <div class="spec-hud-val" id="spec-dom-freq">-- Hz</div>
-          </div>
-          <div class="spec-hud-item">
-            <div class="spec-hud-label">Crepitus Band Energy</div>
-            <div class="spec-hud-val" id="spec-crep-energy">--%</div>
-          </div>
-          <div class="spec-hud-item">
-            <div class="spec-hud-label">Peak Amplitude</div>
-            <div class="spec-hud-val" id="spec-peak">-- dB</div>
-          </div>
-          <div class="spec-hud-item">
-            <div class="spec-hud-label">Crepitus Events</div>
-            <div class="spec-hud-val" id="spec-events">0</div>
-          </div>
+          <div class="spec-hud-item"><div class="spec-hud-label">Dominant Freq</div><div class="spec-hud-val" id="spec-dom-freq">-- Hz</div></div>
+          <div class="spec-hud-item"><div class="spec-hud-label">Crepitus Band</div><div class="spec-hud-val" id="spec-crep-energy">--%</div></div>
+          <div class="spec-hud-item"><div class="spec-hud-label">Peak Amplitude</div><div class="spec-hud-val" id="spec-peak">-- dB</div></div>
+          <div class="spec-hud-item"><div class="spec-hud-label">Crack Events</div><div class="spec-hud-val" id="spec-events">0</div></div>
         </div>
-
-        <!-- Live FFT bar chart -->
-        <div class="panel-header" style="margin-top:16px"><h3 class="panel-title" style="font-size:12px">Live FFT Spectrum</h3></div>
+        <div class="panel-header" style="margin:6px 0 0;"><h3 class="panel-title" style="font-size:13px">Live 16-Bin FFT</h3></div>
         <div style="height: 120px;"><canvas id="fftBarChart"></canvas></div>
-
-        <!-- Crepitus event log -->
-        <div class="panel-header" style="margin-top:16px"><h3 class="panel-title" style="font-size:12px">Detected Events</h3></div>
+        <div class="panel-header" style="margin:6px 0 0;"><h3 class="panel-title" style="font-size:13px">Captured Cracks</h3></div>
         <div class="crep-event-log" id="crep-event-log">
-          <div style="opacity:0.4;font-size:11px;text-align:center;padding-top:16px">No events detected yet</div>
+          <div style="opacity:0.4;font-size:11px;text-align:center;padding-top:16px">No crack bursts yet</div>
         </div>
       </div>
     </section>
   </main>
 
   <!-- ═══════════════════════════════════════════════════════════════════
-       TAB 5: AI INSIGHTS + DIET + EXERCISES
+       TAB 5: MESSAGES & AI CLINICAL INSIGHTS (DASHDARK X MESSENGER STYLE)
        ═══════════════════════════════════════════════════════════════════ -->
   <main class="main tab-content" id="tab-ai">
     <div class="tab-hero">
-      <h1 class="tab-hero-title">🤖 AI Clinical Insights</h1>
-      <p class="tab-hero-sub">Gemini-powered clinical Q&amp;A, diet recommendations, and rehabilitation protocols</p>
+      <h1 class="tab-hero-title">Messages &amp; Clinical AI</h1>
+      <p class="tab-hero-sub">Clinical AI insights, anti-inflammatory nutrition, and OA rehab protocols</p>
     </div>
 
-    <!-- AI Sub-tabs -->
     <nav class="ai-subtabs">
-      <button class="ai-subtab active" id="ai-tab-chat"      onclick="switchAITab('chat')">💬 Clinical Chat</button>
+      <button class="ai-subtab active" id="ai-tab-chat"      onclick="switchAITab('chat')">💬 Messages &amp; AI Chat</button>
       <button class="ai-subtab"        id="ai-tab-diet"      onclick="switchAITab('diet')">🥗 Diet Plan</button>
       <button class="ai-subtab"        id="ai-tab-exercises" onclick="switchAITab('exercises')">🏃 Rehab Exercises</button>
     </nav>
 
-    <!-- CHAT PANEL -->
+    <!-- MESSAGES SPLIT LAYOUT (MATCHING SCREENSHOT 3) -->
     <div class="ai-panel active" id="ai-panel-chat">
-      <div class="ai-layout">
+      <div class="messages-split-layout">
+        <div class="glass-card messages-sidebar-card">
+          <div>
+            <div class="msg-active-label">Active Specialists</div>
+            <div class="msg-active-avatars">
+              <div class="msg-avatar-circle" title="Gemini AI" onclick="selectAIChannel('general')">🤖</div>
+              <div class="msg-avatar-circle" title="Orthopedics" onclick="selectAIChannel('risk')">OR</div>
+              <div class="msg-avatar-circle" title="Physio" onclick="selectAIChannel('gait')">PT</div>
+              <div class="msg-avatar-circle" title="Acoustics" onclick="selectAIChannel('crepitus')">AC</div>
+              <div class="msg-avatar-circle" title="Nutrition" onclick="selectAIChannel('diet')">DT</div>
+            </div>
+          </div>
+
+          <div class="msg-active-label" style="margin-top:4px;">Clinical Threads</div>
+          <div class="msg-threads-list">
+            <button class="msg-thread-item active" onclick="selectAIChannel('general', this)">
+              <div class="msg-thread-top"><span class="msg-thread-name">Gemini Clinical AI</span><span class="msg-thread-time">Live</span></div>
+              <div class="msg-thread-preview">Overall knee risk score, KL stage &amp; telemetry interpretation.</div>
+            </button>
+            <button class="msg-thread-item" onclick="selectAIChannel('crepitus', this)">
+              <div class="msg-thread-top"><span class="msg-thread-name">Acoustic Crepitus Lab</span><span class="msg-thread-time">2m ago</span></div>
+              <div class="msg-thread-preview">Analyze crack frequency bursts &amp; cartilage friction index.</div>
+            </button>
+            <button class="msg-thread-item" onclick="selectAIChannel('gait', this)">
+              <div class="msg-thread-top"><span class="msg-thread-name">Dual IMU Gait Coach</span><span class="msg-thread-time">5m ago</span></div>
+              <div class="msg-thread-preview">Evaluate walking ROM from 180° standing baseline &amp; symmetry.</div>
+            </button>
+            <button class="msg-thread-item" onclick="selectAIChannel('temp', this)">
+              <div class="msg-thread-top"><span class="msg-thread-name">Thermal Inflammation</span><span class="msg-thread-time">10m ago</span></div>
+              <div class="msg-thread-preview">Review synovial skin temperature &amp; asymmetry findings.</div>
+            </button>
+          </div>
+        </div>
+
         <div class="glass-card chat-card">
           <div class="panel-header">
             <h2 class="panel-title">
-              <span class="llm-mode-badge" id="llm-mode-badge">...</span>
-              Ask the AI Clinical Assistant
+              <span class="llm-mode-badge" id="llm-mode-badge">● Rule Engine</span>
+              JointSense Clinical Assistant
             </h2>
             <button class="btn-clear" onclick="clearChat()">Clear Chat</button>
           </div>
@@ -847,7 +845,7 @@
             <div class="chat-bubble assistant">
               <div class="chat-avatar">🤖</div>
               <div class="chat-content">
-                <div class="chat-text">Hello! I'm your AI clinical assistant for OA analysis. I can help you interpret sensor readings, explain risk scores, and answer questions about osteoarthritis management.<br><br>Ask me anything — e.g. <em>"What does this patient's crepitus score mean?"</em> or <em>"Is 37% risk concerning?"</em></div>
+                <div class="chat-text">Hello! I'm your JointSense clinical assistant. Ask me about live knee angles (180° standing baseline), acoustic crack readings, joint inflammation temperature, or rehab guidance.</div>
               </div>
             </div>
           </div>
@@ -860,9 +858,9 @@
               <button class="chat-suggest-btn" onclick="sendSuggestion(this)">How is gait symmetry measured?</button>
             </div>
             <div class="chat-input-wrap">
-              <textarea class="chat-input" id="chat-input" placeholder="Ask about patient data, OA symptoms, treatment options..." rows="2" onkeydown="chatKeydown(event)"></textarea>
+              <textarea class="chat-input" id="chat-input" placeholder="Write a message about patient telemetry..." rows="1" onkeydown="chatKeydown(event)"></textarea>
               <button class="chat-send-btn" id="chat-send-btn" onclick="sendChat()">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
               </button>
             </div>
           </div>
@@ -870,192 +868,107 @@
       </div>
     </div>
 
-    <!-- DIET PANEL -->
     <div class="ai-panel" id="ai-panel-diet">
-      <div class="panel-header" style="margin-bottom: 16px;">
-        <h2 class="panel-title">🥗 Personalised Diet Plan</h2>
-        <button class="btn btn-demo" onclick="loadDietPlan()">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-          Regenerate Plan
-        </button>
+      <div class="panel-header" style="margin-bottom: 12px;">
+        <h2 class="panel-title">Personalised Anti-Inflammatory Diet Plan</h2>
+        <button class="btn btn-demo" onclick="loadDietPlan()">Regenerate Plan</button>
       </div>
-      <div id="diet-content">
-        <div class="loading-placeholder"><div class="spinner"></div><span>Generating diet plan...</span></div>
-      </div>
+      <div id="diet-content"><div class="loading-placeholder"><div class="spinner"></div><span>Generating diet plan...</span></div></div>
     </div>
 
-    <!-- EXERCISES PANEL -->
     <div class="ai-panel" id="ai-panel-exercises">
-      <div class="panel-header" style="margin-bottom: 16px;">
-        <h2 class="panel-title">🏃 Rehabilitation Protocol</h2>
-        <button class="btn btn-demo" onclick="generateExercises()">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-          Generate New Plan
-        </button>
+      <div class="panel-header" style="margin-bottom: 12px;">
+        <h2 class="panel-title">Knee Rehabilitation Protocol</h2>
+        <button class="btn btn-demo" onclick="generateExercises()">Generate New Plan</button>
       </div>
-      <div id="exercises-content">
-        <div class="loading-placeholder"><div class="spinner"></div><span>Loading exercise protocol...</span></div>
-      </div>
+      <div id="exercises-content"><div class="loading-placeholder"><div class="spinner"></div><span>Loading exercise protocol...</span></div></div>
     </div>
   </main>
 
-  <!-- ── REALTIME COLORS FLOATING DOCK ─────────────────────────────────── -->
+  <!-- ── PALETTE SWITCHER DOCK ────────────────────────────────────────── -->
   <div class="palette-dock" id="palette-dock">
-    <div class="palette-label">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <circle cx="12" cy="12" r="10"/><path d="M12 2a7 7 0 0 0 7 7c0 2-1 3-3 3h-1a2 2 0 0 0-2 2v1a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H6a3 3 0 0 1-3-3 7 7 0 0 1 7-7z"/>
-      </svg>
-      Palette:
-    </div>
-    <div class="color-swatch swatch-cyberpunk active" onclick="setPalette('cyberpunk')" title="Cyberpunk Clinical (Cyan/Purple)"></div>
-    <div class="color-swatch swatch-emerald"  onclick="setPalette('emerald')"  title="Bioluminescent Emerald (Green/Teal)"></div>
-    <div class="color-swatch swatch-arctic"   onclick="setPalette('arctic')"   title="Deep Arctic Frost (Ice/Indigo)"></div>
-    <div class="color-swatch swatch-solar"    onclick="setPalette('solar')"    title="Thermal Diagnostic (Amber/Rose)"></div>
-    <div class="color-swatch swatch-amethyst" onclick="setPalette('amethyst')  " title="Royal Amethyst (Violet/Pink)"></div>
+    <div class="palette-label">Theme:</div>
+    <div class="color-swatch swatch-dashdark active" onclick="setPalette('dashdark')" title="Dashdark X (Midnight Violet/Cyan)"></div>
+    <div class="color-swatch swatch-cyberpunk" onclick="setPalette('cyberpunk')" title="Cyberpunk Clinical"></div>
+    <div class="color-swatch swatch-emerald"   onclick="setPalette('emerald')"   title="Bioluminescent Emerald"></div>
+    <div class="color-swatch swatch-arctic"    onclick="setPalette('arctic')"    title="Deep Arctic Frost"></div>
+    <div class="color-swatch swatch-solar"     onclick="setPalette('solar')"     title="Thermal Diagnostic"></div>
+    <div class="color-swatch swatch-amethyst"  onclick="setPalette('amethyst')"  title="Royal Amethyst"></div>
   </div>
 
-  <!-- ── REPORT TOAST ──────────────────────────────────────────────────── -->
+  <!-- ── REPORT TOAST ─────────────────────────────────────────────────── -->
   <div class="report-toast" id="report-toast" style="display:none">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
     <span id="report-toast-text">Report generated!</span>
-    <a id="report-toast-link" href="#" target="_blank" style="color:var(--color-primary)">Download PDF</a>
+    <a id="report-toast-link" href="#" target="_blank" style="color:var(--color-secondary)">Download PDF</a>
     <button onclick="document.getElementById('report-toast').style.display='none'">✕</button>
   </div>
 
-  <!-- ── FOOTER ────────────────────────────────────────────────────────── -->
+  <!-- ── FOOTER ───────────────────────────────────────────────────────── -->
   <footer class="footer">
-    <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:#f8fafc;"><span style="font-size:15px;">🇮🇳</span> Proudly Made in India</span>
+    <span>🇮🇳 Proudly Made in India</span>
     <span class="divider-v"></span>
-    <span>JointSense · AI-Assisted Early Knee Osteoarthritis Screening Platform · MDoNER &amp; Ayushman Bharat</span>
+    <span>JointSense · Early Knee OA Screening Platform · MDoNER</span>
     <span class="divider-v"></span>
     <span id="footer-time">—</span>
   </footer>
 
-  <!-- ── MOBILE BOTTOM NAVIGATION (Senior & Phone Friendly) ─────────────── -->
+  <!-- ── MOBILE BOTTOM NAVIGATION ─────────────────────────────────────── -->
   <nav class="mobile-bottom-nav" id="mobile-bottom-nav">
     <button class="mob-nav-btn active" id="mob-btn-monitor" onclick="switchTab('monitor')">
-      <span class="mob-nav-icon">🩺</span>
-      <span class="mob-nav-label">Knee Health</span>
+      <span class="mob-nav-icon">🩺</span><span class="mob-nav-label">Monitor</span>
     </button>
     <button class="mob-nav-btn" id="mob-btn-patients" onclick="switchTab('patients')">
-      <span class="mob-nav-icon">👥</span>
-      <span class="mob-nav-label">Patients</span>
+      <span class="mob-nav-icon">👥</span><span class="mob-nav-label">Patients</span>
     </button>
     <button class="mob-nav-btn" id="mob-btn-cohort" onclick="switchTab('cohort')">
-      <span class="mob-nav-icon">📊</span>
-      <span class="mob-nav-label">Analytics</span>
+      <span class="mob-nav-icon">📊</span><span class="mob-nav-label">Analytics</span>
     </button>
     <button class="mob-nav-btn" id="mob-btn-ai" onclick="switchTab('ai')">
-      <span class="mob-nav-icon">🏃</span>
-      <span class="mob-nav-label">Exercises</span>
+      <span class="mob-nav-icon">💬</span><span class="mob-nav-label">AI Chat</span>
     </button>
     <button class="mob-nav-btn" id="mob-btn-report" onclick="generateReport()">
-      <span class="mob-nav-icon">📄</span>
-      <span class="mob-nav-label">PDF Report</span>
+      <span class="mob-nav-icon">📄</span><span class="mob-nav-label">Report</span>
     </button>
   </nav>
 
-  <!-- ── AUTHENTICATION & PATIENT PROFILE ONBOARDING MODAL ────────────── -->
+  <!-- ── AUTHENTICATION & PROFILE MODAL ───────────────────────────────── -->
   <div class="auth-modal-overlay" id="auth-modal" style="display:none">
-    <div class="auth-modal-card glass-card">
+    <div class="auth-modal-card">
       <div class="auth-tricolor-bar"></div>
-      
       <div class="auth-header">
         <div class="auth-brand-row">
-          <div class="auth-badge-india">
-            <span class="india-flag">🇮🇳</span>
-            <span>Proudly Made in India · Indigenous MedTech</span>
-          </div>
-          <button class="auth-close-btn" onclick="closeAuthModal()" title="Close">&times;</button>
+          <div class="auth-badge-india">🇮🇳 Indigenous MedTech · JointSense</div>
+          <button class="auth-close-btn" onclick="closeAuthModal()">&times;</button>
         </div>
         <h2 class="auth-title" id="auth-modal-title">Welcome to JointSense</h2>
-        <p class="auth-subtitle">AI-Assisted Knee Osteoarthritis Screening · Supporting Ayushman Bharat &amp; MDoNER</p>
+        <p class="auth-subtitle">AI-Assisted Knee Osteoarthritis Screening &amp; Gait Analytics</p>
       </div>
-
-      <!-- Auth Switcher Tabs -->
       <div class="auth-tabs">
-        <button class="auth-tab-btn active" id="tab-btn-signup" onclick="switchAuthTab('signup')">
-          <span>✨ New Profile (Sign Up)</span>
-        </button>
-        <button class="auth-tab-btn" id="tab-btn-signin" onclick="switchAuthTab('signin')">
-          <span>🔑 Returning Patient (Login)</span>
-        </button>
+        <button class="auth-tab-btn active" id="tab-btn-signup" onclick="switchAuthTab('signup')">New Profile</button>
+        <button class="auth-tab-btn" id="tab-btn-signin" onclick="switchAuthTab('signin')">Returning Patient</button>
       </div>
-
-      <!-- SIGN UP FORM (Default for First-Time Visitors) -->
       <form class="auth-form" id="auth-signup-form" onsubmit="handleSignup(event)">
         <div class="auth-form-row">
-          <div class="auth-form-group flex-2">
-            <label class="auth-label">Full Name <span class="required">*</span></label>
-            <input type="text" class="auth-input" id="auth-su-name" placeholder="e.g. Anita Sharma" required />
-          </div>
-          <div class="auth-form-group flex-1">
-            <label class="auth-label">Age <span class="required">*</span></label>
-            <input type="number" class="auth-input" id="auth-su-age" min="10" max="115" placeholder="58" required />
-          </div>
+          <div class="auth-form-group flex-2"><label class="auth-label">Full Name <span class="required">*</span></label><input type="text" class="auth-input" id="auth-su-name" placeholder="Anita Sharma" required /></div>
+          <div class="auth-form-group flex-1"><label class="auth-label">Age <span class="required">*</span></label><input type="number" class="auth-input" id="auth-su-age" min="10" max="115" placeholder="58" required /></div>
         </div>
-
         <div class="auth-form-row">
-          <div class="auth-form-group flex-1">
-            <label class="auth-label">Gender</label>
-            <select class="auth-select" id="auth-su-gender">
-              <option value="Female">Female</option>
-              <option value="Male">Male</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-          <div class="auth-form-group flex-1">
-            <label class="auth-label">Affected Knee</label>
-            <select class="auth-select" id="auth-su-side">
-              <option value="Left Knee">Left Knee (L)</option>
-              <option value="Right Knee">Right Knee (R)</option>
-              <option value="Bilateral">Both Knees (Bilateral)</option>
-            </select>
-          </div>
+          <div class="auth-form-group flex-1"><label class="auth-label">Gender</label><select class="auth-select" id="auth-su-gender"><option value="Female">Female</option><option value="Male">Male</option><option value="Other">Other</option></select></div>
+          <div class="auth-form-group flex-1"><label class="auth-label">Affected Knee</label><select class="auth-select" id="auth-su-side"><option value="Left Knee">Left Knee</option><option value="Right Knee">Right Knee</option><option value="Bilateral">Bilateral</option></select></div>
         </div>
-
-        <div class="auth-form-group">
-          <label class="auth-label">Primary Symptoms &amp; Clinical Notes</label>
-          <input type="text" class="auth-input" id="auth-su-symptoms" placeholder="e.g. Morning joint stiffness, cracking sound on stairs, dull ache" />
-        </div>
-
-        <div class="auth-form-group">
-          <label class="auth-label">Mobile Number / ABHA ID (Optional for Report &amp; SMS)</label>
-          <input type="tel" class="auth-input" id="auth-su-phone" placeholder="e.g. +91 98765 43210 or ABHA-1234" />
-        </div>
-
-        <button type="submit" class="auth-submit-btn">
-          <span>🚀 Save Profile &amp; Launch Screening</span>
-        </button>
+        <div class="auth-form-group"><label class="auth-label">Primary Symptoms</label><input type="text" class="auth-input" id="auth-su-symptoms" placeholder="Morning stiffness, joint cracking..." /></div>
+        <div class="auth-form-group"><label class="auth-label">Mobile / ABHA ID</label><input type="tel" class="auth-input" id="auth-su-phone" placeholder="+91 98765 43210" /></div>
+        <button type="submit" class="auth-submit-btn">Save Profile &amp; Launch Dashboard</button>
       </form>
-
-      <!-- SIGN IN FORM -->
       <form class="auth-form" id="auth-signin-form" style="display:none" onsubmit="handleLogin(event)">
-        <div class="auth-form-group">
-          <label class="auth-label">Patient ID or Registered Mobile</label>
-          <input type="text" class="auth-input" id="auth-si-id" placeholder="e.g. PATIENT_001 or +91 9876543210" required />
-        </div>
-
-        <div class="auth-form-group">
-          <label class="auth-label">Security PIN / Access Key</label>
-          <input type="password" class="auth-input" id="auth-si-pin" placeholder="Enter 4-digit PIN or leave blank for quick access" />
-        </div>
-
-        <button type="submit" class="auth-submit-btn">
-          <span>🔓 Sign In &amp; Access Records</span>
-        </button>
+        <div class="auth-form-group"><label class="auth-label">Patient ID or Mobile</label><input type="text" class="auth-input" id="auth-si-id" placeholder="PATIENT_001" required /></div>
+        <div class="auth-form-group"><label class="auth-label">PIN (Optional)</label><input type="password" class="auth-input" id="auth-si-pin" placeholder="••••" /></div>
+        <button type="submit" class="auth-submit-btn">Sign In</button>
       </form>
-
-      <!-- Quick Guest Action -->
       <div class="auth-footer-actions">
-        <button type="button" class="auth-guest-btn" onclick="continueAsGuest()">
-          <span>⚡ Instant Hardware Test (Guest Mode)</span>
-        </button>
+        <button type="button" class="auth-guest-btn" onclick="continueAsGuest()">Continue in Guest Hardware Mode</button>
       </div>
-
-      <div class="auth-made-in-india-ribbon">
-        <span>🇮🇳 An Indigenous MedTech Innovation · Designed &amp; Engineered in India</span>
-      </div>
+      <div class="auth-made-in-india-ribbon">🇮🇳 Designed &amp; Engineered in India · JointSense OsteoBelt</div>
     </div>
   </div>
 

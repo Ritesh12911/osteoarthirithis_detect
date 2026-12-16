@@ -16,13 +16,13 @@
       "keystorePath": null,
       "keystoreAlias": null
     },
-    "backgroundColor": "#030712",
+    "backgroundColor": "#081028",
     "allowMixedContent": true
   },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 2000,
-      "backgroundColor": "#030712",
+      "backgroundColor": "#081028",
       "androidSplashResourceName": "splash",
       "showSpinner": false
     }
