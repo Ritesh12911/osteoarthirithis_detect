@@ -985,7 +985,7 @@ function handleHardwarePayload(data) {
   const micOk   = (data.mic_ok !== undefined) ? (data.mic_ok === 1 || data.mic_ok === true) : (typeof data.audio_dbfs === 'number' ? (data.audio_dbfs > -95) : ((data.audio_rms ?? 0) > 0.0001));
   const tempOk  = (data.temp_valid === 1) && (data.joint_temp_c !== undefined) && (data.joint_temp_c > 10.0);
   const imuOk   = (data.imu_pair_ok === 1) || ((data.accel_rms_z ?? 0) > 5.0);
-  const flexOk = true;
+  const flexOk = data.knee_angle_deg !== undefined || data.flex_angle_deg !== undefined;
   const batPct  = data.battery_pct ?? 0;
   const batV    = data.battery_v ?? 0;
 
@@ -1010,24 +1010,30 @@ function handleHardwarePayload(data) {
   if (screening.phase === 'countdown') {
     screening.samples.push({
       timestamp: new Date().toISOString(),
-      knee_angle_deg: flexAngle,
-      flex_angle_deg: flexAngle,
+      sensor_validity: {
+        microphone: micOk,
+        temperature: tempOk,
+        imu: imuOk,
+        flex: flexOk
+      },
+      knee_angle_deg: flexOk ? flexAngle : null,
+      flex_angle_deg: flexOk ? flexAngle : null,
       thigh_angle_deg: data.thigh_angle_deg ?? 0,
       shank_angle_deg: data.shank_angle_deg ?? 0,
       thigh_pitch: data.thigh_pitch ?? data.pitch ?? 0,
       thigh_roll: data.thigh_roll ?? data.roll ?? 0,
       shank_pitch: data.shank_pitch ?? null,
       shank_roll: data.shank_roll ?? null,
-      crepitus_score: crepScore,
-      audio_rms: data.audio_rms ?? 0,
-      dominant_freq_hz: data.dominant_freq_hz ?? 150,
-      joint_temp_c: jointTemp ?? 33.2,
-      temp_asymmetry: data.temp_asymmetry ?? 0.1,
-      rom_deg: rom,
-      gyro_range_deg: rom,
-      step_symmetry: symmetry,
-      cadence_spm: cadence,
-      flex_stiffness: data.flex_stiffness ?? 0.15
+      crepitus_score: micOk ? crepScore : null,
+      audio_rms: micOk ? (data.audio_rms ?? null) : null,
+      dominant_freq_hz: micOk ? (data.dominant_freq_hz ?? null) : null,
+      joint_temp_c: tempOk ? jointTemp : null,
+      temp_asymmetry: tempOk ? (data.temp_asymmetry ?? null) : null,
+      rom_deg: imuOk ? rom : null,
+      gyro_range_deg: imuOk ? rom : null,
+      step_symmetry: (imuOk && isMoving) ? symmetry : null,
+      cadence_spm: imuOk ? cadence : null,
+      flex_stiffness: flexOk ? (data.flex_stiffness ?? null) : null
     });
 
     // Detect movement flexion / extension cycle:
