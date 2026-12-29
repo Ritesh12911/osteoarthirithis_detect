@@ -73,7 +73,7 @@ def _risk_label(risk_score):
 
 def generate_report(patient_id: str, patient: dict, readings: list,
                     trend: list, clinical_summary: str, diet_plan: dict,
-                    exercises: list) -> str:
+                    exercises: list, session_context: dict = None) -> str:
     """
     Generate a PDF clinical report and return the file path.
     """
@@ -103,6 +103,7 @@ def generate_report(patient_id: str, patient: dict, readings: list,
     story += _build_patient_info(styles, patient)
     story += _build_risk_summary(styles, readings)
     story += _build_sensor_table(styles, readings)
+    story += _build_session_details(styles, session_context or {})
 
     # ── Page 2: Clinical Summary + Trend ──────────────────────────────────────
     story += _build_clinical_summary(styles, clinical_summary)
@@ -222,12 +223,16 @@ def _build_risk_summary(styles, readings):
         elements.append(Paragraph("No readings available.", styles['Normal']))
         return elements
 
-    latest  = readings[-1]
-    risk    = latest.get("risk_score", 0)
+    latest  = readings[0]
+    risk    = latest.get("risk_score")
+    if risk is None:
+        elements.append(Paragraph("Risk score unavailable — no validated inference was stored for this session.", styles['Normal']))
+        return elements
     level   = _risk_label(risk)
     rc      = _risk_color(risk)
     n_read  = len(readings)
-    avg_risk= sum(r.get("risk_score", 0) for r in readings) / max(n_read, 1)
+    valid_risks = [r.get("risk_score") for r in readings if r.get("risk_score") is not None]
+    avg_risk = sum(valid_risks) / len(valid_risks) if valid_risks else None
     oa_ct   = sum(1 for r in readings if r.get("label") == "Early_OA")
 
     # Risk score big display
@@ -241,7 +246,7 @@ def _build_risk_summary(styles, readings):
             [Paragraph('<b>Risk Level</b>', ParagraphStyle('rl', fontName='Helvetica-Bold', fontSize=9, textColor=C_TEXT_MUTED)),
              Paragraph(f'<b>{level}</b>', ParagraphStyle('rlv', fontName='Helvetica-Bold', fontSize=9))],
             [Paragraph('<b>Avg Risk (Session)</b>', ParagraphStyle('ar', fontName='Helvetica-Bold', fontSize=9, textColor=C_TEXT_MUTED)),
-             Paragraph(f'{avg_risk:.1%}', ParagraphStyle('arv', fontName='Helvetica', fontSize=9))],
+             Paragraph(f'{avg_risk:.1%}' if avg_risk is not None else 'Unavailable', ParagraphStyle('arv', fontName='Helvetica', fontSize=9))],
             [Paragraph('<b>Total Readings</b>', ParagraphStyle('tr', fontName='Helvetica-Bold', fontSize=9, textColor=C_TEXT_MUTED)),
              Paragraph(f'{n_read}', ParagraphStyle('trv', fontName='Helvetica', fontSize=9))],
             [Paragraph('<b>OA-positive Readings</b>', ParagraphStyle('op', fontName='Helvetica-Bold', fontSize=9, textColor=C_TEXT_MUTED)),
@@ -274,34 +279,28 @@ def _build_sensor_table(styles, readings):
     if not readings:
         return elements
 
-    # Average last 10 readings
-    recent = readings[-10:] if len(readings) >= 10 else readings
-    avg = lambda key: round(sum(r.get(key, 0) for r in recent) / len(recent), 3)
+    # Report the selected session; missing channels are not silently coerced to zero.
+    latest = readings[0]
+    recent = readings[:10]
+    def avg(key):
+        values = [r.get(key) for r in recent if r.get(key) is not None]
+        return round(sum(values) / len(values), 3) if values else None
+    def shown(value):
+        return "Not measured" if value is None else f"{value:.3f}"
 
     headers = ["Metric", "Current", "Session Avg", "Normal Ref", "Status"]
     rows = [headers]
 
     metrics = [
-        ("Joint Temp (°C)",  readings[-1].get("joint_temp_c", 0), avg("joint_temp_c"), "32–34",
-         "⚠ High" if readings[-1].get("joint_temp_c", 0) > 34.5 else "✓ Normal"),
-        ("Crepitus Score",   readings[-1].get("crepitus_score", 0), avg("crepitus_score"), "< 0.10",
-         "⚠ High" if readings[-1].get("crepitus_score", 0) > 0.30 else "✓ Normal"),
-        ("Thermal Asymmetry",readings[-1].get("temp_asymmetry", 0), avg("temp_asymmetry"), "< 0.50°C",
-         "⚠ High" if readings[-1].get("temp_asymmetry", 0) > 0.5 else "✓ Normal"),
-        ("Flexion ROM (°)",  readings[-1].get("flex_angle_deg", 0), avg("flex_angle_deg"), "90–130",
-         "⚠ Low" if readings[-1].get("flex_angle_deg", 0) < 80 else "✓ Normal"),
-        ("Gait Symmetry",    readings[-1].get("step_symmetry", 0), avg("step_symmetry"), "0.90–1.00",
-         "⚠ Low" if readings[-1].get("step_symmetry", 0) < 0.85 else "✓ Normal"),
-        ("Gyro ROM (°)",     readings[-1].get("gyro_range_deg", 0), avg("gyro_range_deg"), "90–120",
-         "⚠ Low" if readings[-1].get("gyro_range_deg", 0) < 70 else "✓ Normal"),
-        ("Audio RMS",        readings[-1].get("audio_rms", 0), avg("audio_rms"), "< 0.03",
-         "⚠ High" if readings[-1].get("audio_rms", 0) > 0.04 else "✓ Normal"),
-        ("Flex Stiffness",   readings[-1].get("flex_stiffness", 0), avg("flex_stiffness"), "< 0.20",
-         "⚠ High" if readings[-1].get("flex_stiffness", 0) > 0.30 else "✓ Normal"),
+        ("Joint Temp (°C)", latest.get("joint_temp_c"), avg("joint_temp_c"), "Measured sensor value", "Not assessed" if latest.get("joint_temp_c") is None else "Recorded"),
+        ("Crepitus Score", latest.get("crepitus_score"), avg("crepitus_score"), "Device/model scale", "Not assessed" if latest.get("crepitus_score") is None else "Recorded"),
+        ("Thermal Asymmetry", latest.get("temp_asymmetry"), avg("temp_asymmetry"), "°C difference", "Not assessed" if latest.get("temp_asymmetry") is None else "Recorded"),
+        ("Flexion ROM (°)", latest.get("flex_angle_deg"), avg("flex_angle_deg"), "Measured during movement", "Not assessed" if latest.get("flex_angle_deg") is None else "Recorded"),
+        ("Gait Symmetry", latest.get("step_symmetry"), avg("step_symmetry"), "0–1 scale", "Not assessed" if latest.get("step_symmetry") is None else "Recorded"),
+        ("Gyro ROM (°)", latest.get("gyro_range_deg"), avg("gyro_range_deg"), "Measured during movement", "Not assessed" if latest.get("gyro_range_deg") is None else "Recorded"),
+        ("Audio RMS", latest.get("audio_rms"), avg("audio_rms"), "Device-specific scale", "Not assessed" if latest.get("audio_rms") is None else "Recorded"),
+        ("Flex Stiffness", latest.get("flex_stiffness"), avg("flex_stiffness"), "Device/model scale", "Not assessed" if latest.get("flex_stiffness") is None else "Recorded"),
     ]
-
-    for m in metrics:
-        rows.append([m[0], str(m[1]), str(m[2]), m[3], m[4]])
 
     col_widths = [50*mm, 28*mm, 28*mm, 28*mm, 36*mm]
     t = Table(rows, colWidths=col_widths)
@@ -321,6 +320,59 @@ def _build_sensor_table(styles, readings):
     elements.append(Spacer(1, 5*mm))
     return elements
 
+
+
+def _build_session_details(styles, context):
+    """Add exact session provenance and raw-sensor coverage to the PDF."""
+    elements = [Paragraph('● Test Session Provenance & Data Quality',
+        ParagraphStyle('session_sec', fontName='Helvetica-Bold', fontSize=12, textColor=C_PRIMARY)),
+        Spacer(1, 3*mm)]
+    samples = context.get("samples") or []
+    inference = context.get("inference") or {}
+    provenance = [
+        ["Session ID", str(context.get("session_id") or "Not assigned")],
+        ["Source", str(context.get("source") or "Not specified")],
+        ["Captured at", str(context.get("timestamp") or "Not recorded")],
+        ["Duration", f"{context.get('duration_s')} seconds" if context.get("duration_s") is not None else "Not recorded"],
+        ["Raw epochs", str(context.get("sample_count", len(samples) or 1))],
+        ["Inference method", str(inference.get("method") or "Not available")],
+        ["Model confidence", f"{float(inference['confidence']):.1%}" if isinstance(inference.get("confidence"), (int, float)) else "Not reported"],
+        ["KL stage", str(inference.get("kl_grade_label") or "Not determined")]
+    ]
+    pt = Table(provenance, colWidths=[48*mm, 122*mm])
+    pt.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(0,-1),HexColor('#f1f5f9')),('FONTNAME',(0,0),(0,-1),'Helvetica-Bold'),
+        ('FONTSIZE',(0,0),(-1,-1),8),('TEXTCOLOR',(0,0),(0,-1),C_TEXT_MUTED),
+        ('GRID',(0,0),(-1,-1),0.4,HexColor('#e2e8f0')),
+        ('TOPPADDING',(0,0),(-1,-1),4),('BOTTOMPADDING',(0,0),(-1,-1),4),
+        ('LEFTPADDING',(0,0),(-1,-1),7)]))
+    elements.append(pt)
+    elements.append(Spacer(1,3*mm))
+    fields = [
+        ("Crepitus",("crepitus_score",)),("Audio RMS",("audio_rms",)),
+        ("Joint temperature",("joint_temp_c",)),("Thermal asymmetry",("temp_asymmetry",)),
+        ("Knee angle",("knee_angle_deg","flex_angle_deg")),
+        ("Gait symmetry",("step_symmetry",)),("Gyro ROM",("gyro_range_deg","rom_deg"))]
+    coverage = [["Sensor channel","Samples present","Coverage"]]
+    for label, keys in fields:
+        count = sum(1 for sample in samples if any(sample.get(k) is not None for k in keys))
+        total = len(samples)
+        coverage.append([label,f"{count}/{total}" if total else "Not available",
+                         f"{count/total*100:.0f}%" if total else "—"])
+    ct = Table(coverage,colWidths=[75*mm,45*mm,50*mm])
+    ct.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,0),C_HEADER_BG),('TEXTCOLOR',(0,0),(-1,0),white),
+        ('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('FONTSIZE',(0,0),(-1,-1),8),
+        ('ALIGN',(1,1),(-1,-1),'CENTER'),('ROWBACKGROUNDS',(0,1),(-1,-1),[white,C_ROW_ALT]),
+        ('GRID',(0,0),(-1,-1),0.4,HexColor('#e2e8f0')),
+        ('TOPPADDING',(0,0),(-1,-1),4),('BOTTOMPADDING',(0,0),(-1,-1),4)]))
+    elements.append(ct)
+    if not samples:
+        elements.append(Spacer(1,2*mm))
+        elements.append(Paragraph('This is a stored telemetry snapshot, not a completed multi-epoch movement screening. No raw test series was stored.',
+            ParagraphStyle('session_note',fontName='Helvetica-Oblique',fontSize=8,textColor=C_TEXT_MUTED,leading=11)))
+    elements.append(Spacer(1,4*mm))
+    return elements
 
 def _build_clinical_summary(styles, summary_text):
     elements = []
