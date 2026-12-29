@@ -108,8 +108,12 @@
       </button>
       <button class="sidebar-action-btn report-btn" id="report-btn" onclick="generateReport()" title="Export PDF Clinical Report">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        Export PDF Report
+        Generate Clinical PDF
       </button>
+      <div class="report-context-note" id="report-context-note" style="margin-top:8px;padding:9px 10px;border:1px solid var(--glass-border,rgba(255,255,255,.1));border-radius:9px;font-size:10px;line-height:1.5;color:var(--text-secondary)">
+        <strong style="display:block;color:var(--text-primary);margin-bottom:2px">Session-synchronised report</strong>
+        Uses completed test sensor epochs and server-side ML inference. Without a completed test, exports the latest saved sensor snapshot.
+      </div>
     </div>
 
     <!-- Hardware Bridge -->
