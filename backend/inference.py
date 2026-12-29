@@ -297,6 +297,7 @@ class OAInferenceEngine:
         pathway = BIORAD_PATHWAYS[final_kl]
         final_level = self._get_risk_level(computed_risk)
 
+        base_result["risk_score_method"] = "Session-level weighted multi-sensor composite"
         base_result["risk_score"] = round(computed_risk, 3)
         base_result["risk_level"] = final_level
         base_result["kl_grade"] = final_kl
