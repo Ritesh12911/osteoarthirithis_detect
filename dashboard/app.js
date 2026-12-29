@@ -1855,7 +1855,7 @@ function drawGauge(score, level = 'LOW', klLabel = null, implant = null) {
   const flex = s.flex        || {};
   const temp = s.temperature || {};
 
-  const hasLive = Boolean(state.lastReading && state.lastReading.sensors);
+  const hasLive = Boolean(state.hwConnected && state.lastReading && state.lastReading.sensors) || Boolean(screening.result && screening.result.risk_score !== undefined);
   const rawAcoustic  = hasLive ? Math.max(0.08, clamp01((mic.crepitus_score ?? 0) * 0.7 + clamp01(score) * 0.5)) : 0.35;
   const rawKinematic = hasLive ? Math.max(0.08, clamp01((flex.flex_stiffness ?? 0) * 0.65 + (1 - clamp01(imu.step_symmetry ?? 0.88)))) : 0.43;
   const rawThermal   = hasLive ? Math.max(0.06, clamp01(((temp.temp_asymmetry ?? 0) / 3.0) + Math.max(0, (temp.joint_temp_c ?? 33) - 32.5) / 6)) : 0.22;
@@ -1944,6 +1944,31 @@ function drawGauge(score, level = 'LOW', klLabel = null, implant = null) {
     }
     const impEl = document.getElementById('implant-candidacy-badge');
     if (impEl) impEl.textContent = 'Synthesizing Clinical Markers…';
+    return;
+  }
+
+  // No sensor packet or verified screening result has arrived yet.
+  if (!hasLive) {
+    const emptyColor = currentPalette.textMuted || '#7E89AC';
+    setText('ring-val-acoustic', '--');
+    setText('ring-val-kinematic', '--');
+    setText('ring-val-thermal', '--');
+    setText('gauge-value', 'No reading yet');
+    const lvlEl = document.getElementById('gauge-risk-level');
+    if (lvlEl) {
+      lvlEl.textContent = 'AWAITING DEVICE';
+      lvlEl.style.color = emptyColor;
+    }
+    const klEl = document.getElementById('kl-stage-badge');
+    if (klEl) {
+      klEl.textContent = 'No reading yet';
+      klEl.style.color = emptyColor;
+      klEl.style.borderColor = 'transparent';
+    }
+    const impEl = document.getElementById('implant-candidacy-badge');
+    if (impEl) impEl.textContent = 'Connect a device to calculate risk';
+    const card = document.getElementById('risk-card');
+    if (card) card.className = 'glass-card risk-card';
     return;
   }
 
@@ -2099,7 +2124,9 @@ function initSessionBarsChart() {
   if (!canvas || typeof Chart === 'undefined') return;
   if (sessionBarsChartInstance) sessionBarsChartInstance.destroy();
 
-  const labels = Array.from({ length: 12 }, (_, i) => `${i + 1}`);
+  const labels = [];
+  const sessionLabel = document.getElementById('session-live-label');
+  if (sessionLabel) sessionLabel.textContent = 'Awaiting data';
   sessionBarsChartInstance = new Chart(canvas, {
     type: 'bar',
     data: {
@@ -2107,7 +2134,7 @@ function initSessionBarsChart() {
       datasets: [
         {
           label: 'Crepitus',
-          data: [12, 18, 14, 22, 16, 20, 15, 19, 13, 17, 15, 14],
+          data: [],
           backgroundColor: currentPalette.primary,
           borderRadius: 4,
           borderSkipped: false,
@@ -2116,7 +2143,7 @@ function initSessionBarsChart() {
         },
         {
           label: 'ROM Flux',
-          data: [22, 26, 20, 28, 24, 30, 21, 25, 19, 27, 23, 22],
+          data: [],
           backgroundColor: currentPalette.secondary,
           borderRadius: 4,
           borderSkipped: false,
@@ -2284,8 +2311,10 @@ function appendChartData(payload) {
   push(state.charts.flex,  [flex.flex_angle_deg ?? 110, (flex.flex_stiffness ?? 0.2) * 100]);
 
   if (sessionBarsChartInstance) {
-    const crepBar = Math.round(Math.min(100, Math.max(6, (mic.crepitus_score ?? 0) * 90 + (mic.audio_rms ?? 0) * 35)));
-    const romBar  = Math.round(Math.min(100, Math.max(8, (imu.gyro_range_deg ?? 18) * 0.75 + Math.abs(180 - (flex.flex_angle_deg ?? 180)) * 0.45)));
+    const sessionLabel = document.getElementById('session-live-label');
+    if (sessionLabel) sessionLabel.textContent = 'Live · real readings';
+    const crepBar = Math.round(Math.min(100, Math.max(0, (mic.crepitus_score ?? 0) * 90 + (mic.audio_rms ?? 0) * 35)));
+    const romBar  = Math.round(Math.min(100, Math.max(0, (imu.gyro_range_deg ?? 0) * 0.75 + Math.abs(180 - (flex.flex_angle_deg ?? 180)) * 0.45)));
     const shortTs = ts.slice(-5);
     sessionBarsChartInstance.data.labels.push(shortTs);
     if (sessionBarsChartInstance.data.labels.length > 12) sessionBarsChartInstance.data.labels.shift();
