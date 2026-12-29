@@ -104,6 +104,7 @@ def generate_report(patient_id: str, patient: dict, readings: list,
     story += _build_risk_summary(styles, readings)
     story += _build_sensor_table(styles, readings, session_context or {})
     story += _build_session_details(styles, session_context or {})
+    story += _build_session_charts(styles, session_context or {})
 
     # ── Page 2: Clinical Summary + Trend ──────────────────────────────────────
     story += _build_clinical_summary(styles, clinical_summary)
@@ -387,6 +388,110 @@ def _build_session_details(styles, context):
             ParagraphStyle('quality_note',fontName='Helvetica-Bold',fontSize=8,textColor=C_WARNING,leading=11)))
     elements.append(Spacer(1,4*mm))
     return elements
+
+
+def _build_session_charts(styles, context):
+    """Plot measured values from this exact screening session; preserve missing-data gaps."""
+    samples = context.get("samples") or []
+    elements = [
+        Paragraph('● Realtime Screening Signal Trends',
+            ParagraphStyle('chart_sec', fontName='Helvetica-Bold', fontSize=12, textColor=C_PRIMARY)),
+        Spacer(1, 2*mm)
+    ]
+    if len(samples) < 2:
+        elements.append(Paragraph(
+            'Trend charts require at least two raw epochs. This report contains no multi-epoch series to plot.',
+            ParagraphStyle('chart_note', fontName='Helvetica-Oblique', fontSize=8, textColor=C_TEXT_MUTED)))
+        elements.append(Spacer(1, 3*mm))
+        return elements
+
+    chart_specs = [
+        ('Knee angle / ROM (degrees)', ('knee_angle_deg', 'flex_angle_deg', 'gyro_range_deg', 'rom_deg'), '°'),
+        ('Joint temperature (°C)', ('joint_temp_c',), '°C'),
+        ('Crepitus score', ('crepitus_score',), 'score'),
+        ('Gait symmetry', ('step_symmetry',), '0–1')
+    ]
+
+    for chart_index, (label, keys, unit) in enumerate(chart_specs):
+        points = []
+        for index, sample in enumerate(samples):
+            value = None
+            for key in keys:
+                candidate = sample.get(key)
+                if candidate is not None:
+                    try:
+                        value = float(candidate)
+                        break
+                    except (TypeError, ValueError):
+                        pass
+            points.append((index, value))
+
+        valid = [(x, y) for x, y in points if y is not None]
+        elements.append(Paragraph(
+            f'<b>{label}</b> &nbsp; <font color="#64748b" size="8">({len(valid)}/{len(samples)} epochs measured)</font>',
+            ParagraphStyle(f'chart_title_{chart_index}', fontName='Helvetica', fontSize=9, textColor=C_TEXT_MAIN)))
+        if len(valid) < 2:
+            elements.append(Paragraph(
+                'Insufficient measured points for a trend line; values are not interpolated.',
+                ParagraphStyle(f'chart_missing_{chart_index}', fontName='Helvetica-Oblique', fontSize=7.5, textColor=C_TEXT_MUTED)))
+            elements.append(Spacer(1, 2*mm))
+            continue
+
+        # Split at missing epochs so the line never visually bridges an unmeasured interval.
+        segments = []
+        current = []
+        for x, y in points:
+            if y is None:
+                if len(current) >= 2:
+                    segments.append(current)
+                current = []
+            else:
+                current.append((x, y))
+        if len(current) >= 2:
+            segments.append(current)
+
+        if not segments:
+            elements.append(Paragraph(
+                'Only isolated measurements are available; no continuous trend is drawn.',
+                ParagraphStyle(f'chart_isolated_{chart_index}', fontName='Helvetica-Oblique', fontSize=7.5, textColor=C_TEXT_MUTED)))
+            elements.append(Spacer(1, 2*mm))
+            continue
+
+        all_y = [y for segment in segments for _, y in segment]
+        y_min, y_max = min(all_y), max(all_y)
+        spread = y_max - y_min
+        pad = spread * 0.12 if spread else max(abs(y_max) * 0.05, 0.5)
+        drawing = Drawing(480, 132)
+        plot = LinePlot()
+        plot.x = 42
+        plot.y = 24
+        plot.width = 420
+        plot.height = 92
+        plot.data = segments
+        plot.joinedLines = 1
+        plot.lines[0].strokeColor = C_PRIMARY
+        plot.lines[0].strokeWidth = 1.8
+        plot.xValueAxis.valueMin = 0
+        plot.xValueAxis.valueMax = max(1, len(samples) - 1)
+        plot.xValueAxis.valueStep = max(1, int((len(samples) - 1) / 5))
+        plot.xValueAxis.labelTextFormat = '%d'
+        plot.xValueAxis.labels.fontSize = 6
+        plot.yValueAxis.valueMin = y_min - pad
+        plot.yValueAxis.valueMax = y_max + pad
+        plot.yValueAxis.labels.fontSize = 6
+        plot.yValueAxis.labelTextFormat = '%.2f'
+        drawing.add(plot)
+        drawing.add(String(42, 7, 'Raw epoch index', fontSize=7, fillColor=C_TEXT_MUTED))
+        drawing.add(String(465, 7, unit, fontSize=7, textAnchor='end', fillColor=C_TEXT_MUTED))
+        elements.append(drawing)
+        elements.append(Spacer(1, 2*mm))
+
+    elements.append(Paragraph(
+        'Chart interpretation: x-axis is the raw epoch order within this test. Lines connect only consecutive measured epochs; missing values are left blank. These sensor traces are screening telemetry, not diagnostic thresholds.',
+        ParagraphStyle('chart_disclaimer', fontName='Helvetica-Oblique', fontSize=7.5, textColor=C_TEXT_MUTED, leading=10)))
+    elements.append(Spacer(1, 3*mm))
+    return elements
+
 
 def _build_clinical_summary(styles, summary_text):
     elements = []
