@@ -1549,6 +1549,7 @@ const screening = {
   samples: [],
   result: null,
   sessionId: null,
+  patientId: null,
   motionCycles: 0,
   lastFlexState: 'ext'
 };
@@ -1566,6 +1567,8 @@ function toggleScreeningSession() {
 function startScreening(durationSeconds = 30) {
   screening.active = true;
   screening.phase = 'countdown';
+  screening.patientId = getSelectedPatient();
+  screening.sessionId = null;
   screening.duration = durationSeconds;
   screening.remaining = durationSeconds;
   screening.samples = [];
@@ -1686,7 +1689,7 @@ async function finishScreening() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        patient_id: getSelectedPatient(),
+        patient_id: screening.patientId || getSelectedPatient(),
         duration_s: screening.duration,
         samples: screening.samples
       })
@@ -3715,7 +3718,8 @@ function renderExercises(list) {
 
 // ── 6. CLINICAL PDF REPORT GENERATION ──────────────────────────
 async function generateReport() {
-  const patientId = getSelectedPatient();
+  const patientId = (screening.phase === 'completed' && screening.patientId)
+    ? screening.patientId : getSelectedPatient();
   if (patientId === 'ALL') {
     showAlert('Select an individual patient to generate a clinical report.');
     return;
