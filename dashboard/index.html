@@ -24,7 +24,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="premium.css" />
 </head>
 <body>
 
@@ -352,7 +354,7 @@
         <div class="glass-card session-mini-card">
           <div class="session-mini-header">
             <span class="kpi-label" style="margin:0;">Session Telemetry</span>
-            <span class="live-green-pill">Live</span>
+            <span class="live-green-pill" id="session-live-label">Awaiting data</span>
           </div>
           <div class="kpi-val-row">
             <div class="kpi-value" id="kv-count" style="font-size:24px;">0</div>
