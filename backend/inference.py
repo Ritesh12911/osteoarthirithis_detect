@@ -135,15 +135,76 @@ class OAInferenceEngine:
         if not samples or len(samples) == 0:
             return self.predict({})
 
-        # Extract vectors for each feature channel
-        crep_vals   = [float(s.get("crepitus_score", s.get("sensors", {}).get("microphone", {}).get("crepitus_score", 0.0))) for s in samples]
-        rms_vals    = [float(s.get("audio_rms", s.get("sensors", {}).get("microphone", {}).get("audio_rms", 0.016))) for s in samples]
-        temp_vals   = [float(s.get("joint_temp_c", s.get("sensors", {}).get("temperature", {}).get("joint_temp_c", 33.1))) for s in samples if s.get("joint_temp_c") or s.get("sensors", {}).get("temperature", {}).get("joint_temp_c")]
-        asym_vals   = [float(s.get("temp_asymmetry", s.get("sensors", {}).get("temperature", {}).get("temp_asymmetry", 0.1))) for s in samples]
-        flex_vals   = [float(s.get("knee_angle_deg", s.get("flex_angle_deg", s.get("sensors", {}).get("flex", {}).get("flex_angle_deg", 110.0)))) for s in samples]
-        sym_vals    = [float(s.get("step_symmetry", s.get("sensors", {}).get("imu", {}).get("step_symmetry", 0.92))) for s in samples]
-        rom_vals    = [float(s.get("rom_deg", s.get("gyro_range_deg", s.get("sensors", {}).get("imu", {}).get("gyro_range_deg", 90.0)))) for s in samples]
-        stiff_vals  = [float(s.get("flex_stiffness", s.get("sensors", {}).get("flex", {}).get("flex_stiffness", 0.15))) for s in samples]
+        # Respect per-sensor validity flags captured by the browser. Older
+        # firmware clients without flags retain backwards-compatible key checks.
+        def channel_value(sample, channel, keys):
+            validity = sample.get("sensor_validity")
+            if isinstance(validity, dict) and validity.get(channel) is False:
+                return None
+            for key in keys:
+                value = sample.get(key)
+                if value is None and isinstance(sample.get("sensors"), dict):
+                    nested = sample["sensors"]
+                    group = {"microphone": "microphone", "temperature": "temperature",
+                             "imu": "imu", "flex": "flex"}.get(channel)
+                    value = nested.get(group, {}).get(key) if group else None
+                if value is not None:
+                    try:
+                        return float(value)
+                    except (TypeError, ValueError):
+                        return None
+            return None
+
+        channel_specs = {
+            "microphone": {
+                "crepitus": ("crepitus_score",),
+                "rms": ("audio_rms",),
+                "frequency": ("dominant_freq_hz",)
+            },
+            "temperature": {
+                "temperature": ("joint_temp_c",),
+                "asymmetry": ("temp_asymmetry",)
+            },
+            "imu": {
+                "symmetry": ("step_symmetry",),
+                "rom": ("rom_deg", "gyro_range_deg"),
+                "accel_x": ("accel_rms_x",),
+                "accel_y": ("accel_rms_y",),
+                "accel_z": ("accel_rms_z",)
+            },
+            "flex": {
+                "angle": ("knee_angle_deg", "flex_angle_deg"),
+                "stiffness": ("flex_stiffness",)
+            }
+        }
+        values = {channel: {name: [] for name in fields}
+                  for channel, fields in channel_specs.items()}
+        for sample in samples:
+            for channel, fields in channel_specs.items():
+                for name, keys in fields.items():
+                    value = channel_value(sample, channel, keys)
+                    if value is not None:
+                        values[channel][name].append(value)
+
+        crep_vals = values["microphone"]["crepitus"]
+        rms_vals = values["microphone"]["rms"]
+        temp_vals = values["temperature"]["temperature"]
+        asym_vals = values["temperature"]["asymmetry"]
+        flex_vals = values["flex"]["angle"]
+        sym_vals = values["imu"]["symmetry"]
+        rom_vals = values["imu"]["rom"]
+        stiff_vals = values["flex"]["stiffness"]
+        channel_counts = {
+            channel: sum(1 for sample in samples
+                         if isinstance(sample.get("sensor_validity"), dict)
+                         and sample["sensor_validity"].get(channel) is True)
+            if any(isinstance(sample.get("sensor_validity"), dict) for sample in samples)
+            else sum(1 for sample in samples if any(
+                channel_value(sample, channel, keys) is not None
+                for keys in channel_specs[channel].values()))
+            for channel in channel_specs
+        }
+        coverage = sum(1 for count in channel_counts.values() if count > 0) / len(channel_counts)
 
         # Robust statistics
         max_flex = max(flex_vals) if flex_vals else 110.0
@@ -177,6 +238,14 @@ class OAInferenceEngine:
             "active_rom_deg":    round(float(active_rom), 1),
             "burst_count":       burst_count,
             "sample_count":      len(samples)
+        }
+        base_result["data_quality"] = {
+            "channel_sample_counts": channel_counts,
+            "available_channels": [name for name, count in channel_counts.items() if count > 0],
+            "missing_channels": [name for name, count in channel_counts.items() if count == 0],
+            "channel_coverage_pct": round(coverage * 100, 1),
+            "quality_label": "Good" if coverage >= 0.75 else "Partial" if coverage >= 0.5 else "Limited",
+            "imputed_channel_baselines_used": [name for name, count in channel_counts.items() if count == 0]
         }
 
         # Run primary prediction on aggregated features
