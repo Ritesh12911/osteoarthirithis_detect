@@ -102,7 +102,7 @@ def generate_report(patient_id: str, patient: dict, readings: list,
     story += _build_header(styles, patient_id, patient)
     story += _build_patient_info(styles, patient)
     story += _build_risk_summary(styles, readings)
-    story += _build_sensor_table(styles, readings)
+    story += _build_sensor_table(styles, readings, session_context or {})
     story += _build_session_details(styles, session_context or {})
 
     # ── Page 2: Clinical Summary + Trend ──────────────────────────────────────
@@ -268,7 +268,7 @@ def _build_risk_summary(styles, readings):
     return elements
 
 
-def _build_sensor_table(styles, readings):
+def _build_sensor_table(styles, readings, session_context=None):
     elements = []
     elements.append(Paragraph(
         '● Sensor Readings Summary',
@@ -279,9 +279,11 @@ def _build_sensor_table(styles, readings):
     if not readings:
         return elements
 
-    # Report the selected session; missing channels are not silently coerced to zero.
-    latest = readings[0]
-    recent = readings[:10]
+    # Use raw epochs for true within-test averages and the final epoch for current values.
+    context = session_context or {}
+    samples = context.get("samples") or []
+    latest = samples[-1] if samples else readings[0]
+    recent = samples if samples else readings[:10]
     def avg(key):
         values = [r.get(key) for r in recent if r.get(key) is not None]
         return round(sum(values) / len(values), 3) if values else None
@@ -331,6 +333,7 @@ def _build_session_details(styles, context):
         Spacer(1, 3*mm)]
     samples = context.get("samples") or []
     inference = context.get("inference") or {}
+    quality = inference.get("data_quality") or {}
     provenance = [
         ["Session ID", str(context.get("session_id") or "Not assigned")],
         ["Source", str(context.get("source") or "Not specified")],
@@ -338,6 +341,7 @@ def _build_session_details(styles, context):
         ["Duration", f"{context.get('duration_s')} seconds" if context.get("duration_s") is not None else "Not recorded"],
         ["Raw epochs", str(context.get("sample_count", len(samples) or 1))],
         ["Inference method", str(inference.get("method") or "Not available")],
+        ["Sensor data quality", str(quality.get("quality_label") or "Not scored") + (f" ({quality.get('channel_coverage_pct')}% channel coverage)" if quality.get("channel_coverage_pct") is not None else "")],
         ["Model confidence", f"{float(inference['confidence']):.1%}" if isinstance(inference.get("confidence"), (int, float)) else "Not reported"],
         ["KL stage", str(inference.get("kl_grade_label") or "Not determined")]
     ]
@@ -373,6 +377,13 @@ def _build_session_details(styles, context):
         elements.append(Spacer(1,2*mm))
         elements.append(Paragraph('This is a stored telemetry snapshot, not a completed multi-epoch movement screening. No raw test series was stored.',
             ParagraphStyle('session_note',fontName='Helvetica-Oblique',fontSize=8,textColor=C_TEXT_MUTED,leading=11)))
+    imputed = quality.get("imputed_channel_baselines_used") or []
+    if imputed:
+        elements.append(Spacer(1,2*mm))
+        elements.append(Paragraph(
+            'Data-quality caution: baseline estimates were used for unavailable channels: ' +
+            ', '.join(imputed) + '. Interpret the calculated risk as provisional; repeat the test after sensor verification.',
+            ParagraphStyle('quality_note',fontName='Helvetica-Bold',fontSize=8,textColor=C_WARNING,leading=11)))
     elements.append(Spacer(1,4*mm))
     return elements
 
