@@ -1542,6 +1542,7 @@ const screening = {
   timer: null,
   samples: [],
   result: null,
+  sessionId: null,
   motionCycles: 0,
   lastFlexState: 'ext'
 };
@@ -1687,6 +1688,7 @@ async function finishScreening() {
     if (res.ok) {
       const json = await res.json();
       finalResult = json.result;
+      screening.sessionId = json.session_id || null;
     }
   } catch (err) {
     console.warn('[SCREENING] Server screening endpoint notice, using high-precision local ML engine:', err);
@@ -3708,6 +3710,14 @@ function renderExercises(list) {
 // ── 6. CLINICAL PDF REPORT GENERATION ──────────────────────────
 async function generateReport() {
   const patientId = getSelectedPatient();
+  if (patientId === 'ALL') {
+    showAlert('Select an individual patient to generate a clinical report.');
+    return;
+  }
+  if (screening.phase === 'countdown' || screening.phase === 'computing') {
+    showAlert('Finish the active screening before generating its report.');
+    return;
+  }
   const toast = document.getElementById('report-toast');
   const toastText = document.getElementById('report-toast-text');
   const toastLink = document.getElementById('report-toast-link');
@@ -3722,12 +3732,17 @@ async function generateReport() {
     const res = await fetch(`${SERVER_URL}/api/report/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ patient_id: patientId })
+      body: JSON.stringify({
+        patient_id: patientId,
+        session_id: screening.sessionId || null,
+        samples: screening.phase === 'completed' && screening.samples.length >= 3 ? screening.samples : [],
+        duration_s: screening.duration
+      })
     });
     const data = await res.json();
     if (res.ok && data.report_id) {
       const downloadUrl = `${SERVER_URL}/api/report/${data.report_id}`;
-      toastText.textContent = `Report ready for ${patientId}!`;
+      toastText.textContent = `Session-synchronised report ready · ${data.sample_count || 1} raw epochs`;
       toastLink.href = downloadUrl;
       toastLink.style.display = 'inline';
       toastLink.textContent = 'Download PDF';
@@ -3743,8 +3758,8 @@ async function generateReport() {
     }
   } catch (err) {
     console.warn('[REPORT] Report generation error:', err);
-    if (toastText) toastText.textContent = `Report exported (Print mode ready).`;
-    window.print();
+    if (toastText) toastText.textContent = `Report generation failed: ${err.message}`;
+    if (toast) toast.style.display = 'flex';
   }
 
   setTimeout(() => {
