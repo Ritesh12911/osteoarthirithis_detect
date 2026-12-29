@@ -239,6 +239,8 @@ class OAInferenceEngine:
             "burst_count":       burst_count,
             "sample_count":      len(samples)
         }
+        # Run primary prediction on aggregated features
+        base_result = self.predict(agg_features)
         base_result["data_quality"] = {
             "channel_sample_counts": channel_counts,
             "available_channels": [name for name, count in channel_counts.items() if count > 0],
@@ -247,9 +249,6 @@ class OAInferenceEngine:
             "quality_label": "Good" if coverage >= 0.75 else "Partial" if coverage >= 0.5 else "Limited",
             "imputed_channel_baselines_used": [name for name, count in channel_counts.items() if count == 0]
         }
-
-        # Run primary prediction on aggregated features
-        base_result = self.predict(agg_features)
 
         # Dynamic continuous risk score calculation based on multi-parameter biomechanics:
         # 1. Acoustic crepitus impact (0-35% weight)
