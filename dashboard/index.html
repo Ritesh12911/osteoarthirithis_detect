@@ -87,6 +87,10 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           Messages &amp; AI
         </button>
+        <button class="sidebar-nav-btn" id="tab-btn-gait-training" onclick="switchTab('gait-training')">
+          <span style="font-size:15px">🧠</span>
+          Admin Gait Training
+        </button>
       </nav>
     </div>
 
@@ -889,6 +893,48 @@
       </div>
       <div id="exercises-content"><div class="loading-placeholder"><div class="spinner"></div><span>Loading exercise protocol...</span></div></div>
     </div>
+
+  </main>
+
+  <!-- ADMIN-ONLY GAIT TRAINING WORKSPACE -->
+  <main class="main tab-content" id="tab-gait-training">
+    <div class="tab-hero">
+      <h1 class="tab-hero-title">Gait Learning &amp; Model Training</h1>
+      <p class="tab-hero-sub">Restricted workspace for consented, de-identified and clinician-labelled walking trials.</p>
+    </div>
+    <section class="glass-card" style="padding:22px;margin-bottom:18px">
+      <div id="admin-login-panel">
+        <h2 class="panel-title">Administrator sign in</h2>
+        <p style="color:var(--text-secondary);font-size:13px">Only authorised administrators can import gait datasets or train candidate models.</p>
+        <form onsubmit="adminLogin(event)" style="max-width:440px;display:grid;gap:12px">
+          <label>Admin user ID<input id="admin-user-id" class="auth-input" autocomplete="username" required /></label>
+          <label>Admin password<input id="admin-user-password" class="auth-input" type="password" autocomplete="current-password" required /></label>
+          <button class="btn btn-demo" type="submit">Secure Admin Login</button>
+        </form>
+        <p id="admin-login-message" role="status" style="font-size:12px;color:var(--color-warning);margin-top:10px"></p>
+      </div>
+      <div id="admin-training-panel" style="display:none">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+          <div><h2 class="panel-title">Gait dataset laboratory</h2><p style="font-size:12px;color:var(--text-secondary)">Signed in as administrator</p></div>
+          <button class="btn" type="button" onclick="adminLogout()">Log out</button>
+        </div>
+        <div id="gait-dataset-summary" style="padding:12px;border:1px solid var(--glass-border);border-radius:12px;margin:14px 0">Loading dataset summary…</div>
+        <h3 style="margin:16px 0 8px">1. Import walking-trial CSV</h3>
+        <p style="font-size:12px;color:var(--text-secondary);line-height:1.6">Each row is one participant-level walking trial summary. Use a pseudonymous participant_id, not a name or phone number. Every row must have documented consent and a clinician-verified label.</p>
+        <input id="gait-csv-file" type="file" accept=".csv,text/csv" class="auth-input" />
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn btn-demo" type="button" onclick="uploadGaitCSV()">Import CSV</button>
+          <button class="btn" type="button" onclick="downloadGaitTemplate()">Download CSV template</button>
+        </div>
+        <h3 style="margin:22px 0 8px">2. Train an experimental candidate</h3>
+        <p style="font-size:12px;color:var(--text-secondary);line-height:1.6">The split is by participant, not by individual trial, to reduce data leakage. At least two different participants per class are required. The candidate is saved separately and is not connected to live screening.</p>
+        <button class="btn btn-demo" type="button" id="gait-train-btn" onclick="trainGaitModel()">Train candidate model</button>
+        <div id="gait-training-result" style="margin-top:14px;white-space:pre-wrap;font-size:12px"></div>
+        <div style="margin-top:18px;padding:12px;border-radius:10px;background:rgba(245,158,11,.08);font-size:12px;line-height:1.6">
+          <strong>Clinical safety:</strong> gait patterns alone cannot diagnose osteoarthritis. “Normal”, “knee_oa”, and “other_gait” labels must be clinically established. This experimental model is not a diagnostic device and must not be used for patient-care decisions without external validation and formal approval.
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- ── PALETTE SWITCHER DOCK ────────────────────────────────────────── -->
