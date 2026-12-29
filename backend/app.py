@@ -218,8 +218,15 @@ def complete_screening():
         rep_sample["flex_angle_deg"] = screening_result.get("aggregated_metrics", {}).get("active_rom_deg", 90.0)
         rep_sample["crepitus_score"] = screening_result.get("aggregated_metrics", {}).get("crepitus_score", 0.0)
         rep_sample["joint_temp_c"] = screening_result.get("aggregated_metrics", {}).get("joint_temp_c", 33.2)
+        rep_sample["_screening_samples"] = samples
+        rep_sample["_screening_meta"] = {
+            "duration_s": duration_s, "sample_count": len(samples),
+            "source": "completed_movement_screening",
+            "completed_at": datetime.utcnow().isoformat() + "Z"
+        }
+        screening_session_id = None
         try:
-            db.insert_session(rep_sample, screening_result)
+            screening_session_id = db.insert_session(rep_sample, screening_result)
         except Exception as db_err:
             print(f"[DB] Session insert notice: {db_err}")
 
@@ -231,6 +238,7 @@ def complete_screening():
             "patient_id": patient_id,
             "duration_s": duration_s,
             "sample_count": len(samples),
+            "session_id": screening_session_id,
             "result": screening_result
         }), 200
 
@@ -455,79 +463,148 @@ def get_cohort():
 
 @app.route("/api/report/generate", methods=["POST"])
 def generate_report():
-    """Generate a PDF clinical report for a patient."""
-    body       = request.get_json(force=True) or {}
-    patient_id = body.get("patient_id", "PATIENT_001")
-
-    patient  = db.get_patient(patient_id) or {"patient_id": patient_id, "name": patient_id}
-    readings = db.get_history(limit=50, patient_id=patient_id)
-    trend    = db.get_trend_data(patient_id=patient_id, days=30)
-
-    latest_reading = readings[0] if readings else {}
-    exercise_row   = db.get_latest_exercise(patient_id)
-    exercises      = exercise_row.get("protocol", []) if exercise_row else []
-
-    # Generate diet plan
-    diet_plan = llm.generate_diet_plan({
-        **patient,
-        "risk_score": latest_reading.get("risk_score", 0),
-        "risk_level": latest_reading.get("risk_level", "LOW"),
-    })
-
-    # Generate exercises if not cached
-    if not exercises:
-        exercises = llm.generate_exercise_protocol(
-            risk_score     = latest_reading.get("risk_score", 0),
-            rom_deg        = latest_reading.get("flex_angle_deg", 90),
-            gait_symmetry  = latest_reading.get("step_symmetry", 0.9),
-        )
-
-    # Compute trend summary
-    trend_dir  = "stable"
-    trend_slope= 0.0
-    if len(trend) >= 3:
-        risks = [d["avg_risk"] for d in trend]
-        n, xs = len(risks), list(range(len(risks)))
-        mx, my = sum(xs)/n, sum(risks)/n
-        num = sum((xs[i]-mx)*(risks[i]-my) for i in range(n))
-        den = sum((xs[i]-mx)**2 for i in range(n))
-        trend_slope = num/den if den else 0
-        trend_dir = "worsening" if trend_slope > 0.005 else "improving" if trend_slope < -0.005 else "stable"
-
-    # Generate clinical summary
-    clinical_summary = llm.get_clinical_summary(
-        patient_id     = patient_id,
-        patient_data   = patient,
-        latest_reading = latest_reading,
-        trend          = {"direction": trend_dir, "slope": trend_slope}
-    )
-
-    # Generate PDF
+    """Build a PDF from exact completed test samples or a selected stored session."""
     try:
+        body = request.get_json(force=True) or {}
+        patient_id = str(body.get("patient_id") or "PATIENT_001")
+        if patient_id == "ALL":
+            return jsonify({"error": "Select an individual patient before generating a report."}), 400
+        patient = db.get_patient(patient_id) or {"patient_id": patient_id, "name": patient_id}
+        supplied_samples = body.get("samples") or []
+        selected_session_id = body.get("session_id")
+        session_context, readings, inference_result = {}, [], {}
+
+        if supplied_samples:
+            if not isinstance(supplied_samples, list) or len(supplied_samples) < 3:
+                return jsonify({"error": "Too few raw samples for a reliable session report."}), 422
+            # Server-side inference is recomputed from the test's raw epochs.
+            inference_result = inf.aggregate_predict(supplied_samples, patient)
+            duration_s = float(body.get("duration_s") or 0)
+            inference_result["patient_id"] = patient_id
+            rep_sample = dict(supplied_samples[-1])
+            rep_sample["patient_id"] = patient_id
+            agg = inference_result.get("aggregated_metrics", {})
+            for key, metric in (("flex_angle_deg", "active_rom_deg"), ("crepitus_score", "crepitus_score"), ("joint_temp_c", "joint_temp_c")):
+                if agg.get(metric) is not None:
+                    rep_sample[key] = agg[metric]
+            rep_sample["_screening_samples"] = supplied_samples
+            rep_sample["_screening_meta"] = {
+                "duration_s": duration_s, "sample_count": len(supplied_samples),
+                "source": "completed_movement_screening",
+                "completed_at": datetime.utcnow().isoformat() + "Z"
+            }
+            selected_session_id = db.insert_session(rep_sample, inference_result)
+            session_context = {
+                "session_id": selected_session_id, "source": "Completed movement screening",
+                "duration_s": duration_s, "sample_count": len(supplied_samples),
+                "samples": supplied_samples, "inference": inference_result,
+                "timestamp": rep_sample.get("timestamp") or datetime.utcnow().isoformat() + "Z"
+            }
+            readings = [{**rep_sample, "risk_score": inference_result.get("risk_score"),
+                         "risk_level": inference_result.get("risk_level"),
+                         "label": inference_result.get("label"), "method": inference_result.get("method")}]
+        else:
+            conn = db.get_conn()
+            try:
+                if selected_session_id is not None:
+                    row = conn.execute("SELECT * FROM sessions WHERE id=? AND patient_id=?",
+                                       (int(selected_session_id), patient_id)).fetchone()
+                else:
+                    row = conn.execute("SELECT * FROM sessions WHERE patient_id=? ORDER BY timestamp DESC, id DESC LIMIT 1",
+                                       (patient_id,)).fetchone()
+            finally:
+                conn.close()
+            if not row:
+                return jsonify({"error": "No saved sensor session found. Connect the device and complete a test first."}), 409
+            selected = dict(row)
+            try:
+                raw = json.loads(selected.get("raw_data") or "{}")
+            except (TypeError, ValueError):
+                raw = {}
+            try:
+                inference_result = json.loads(selected.get("inference_result") or "{}")
+            except (TypeError, ValueError):
+                inference_result = {}
+            meta = raw.get("_screening_meta") or {}
+            samples = raw.get("_screening_samples") or []
+            session_context = {
+                "session_id": selected.get("id"),
+                "source": meta.get("source", "Latest stored telemetry snapshot"),
+                "duration_s": meta.get("duration_s"),
+                "sample_count": meta.get("sample_count", len(samples) or 1),
+                "samples": samples, "inference": inference_result,
+                "timestamp": selected.get("timestamp")
+            }
+            if samples:
+                session_context["source"] = "Completed movement screening"
+            readings = [selected]
+
+        if not readings:
+            return jsonify({"error": "No valid sensor readings found."}), 409
+        latest = readings[0]
+        if inference_result.get("risk_score") is not None:
+            latest["risk_score"] = inference_result["risk_score"]
+            latest["risk_level"] = inference_result.get("risk_level")
+            latest["method"] = inference_result.get("method", latest.get("method"))
+
+        trend = db.get_trend_data(patient_id=patient_id, days=30)
+        trend_dir, trend_slope = "stable", 0.0
+        if len(trend) >= 3:
+            vals = [float(x.get("avg_risk") or 0) for x in trend]
+            n = len(vals)
+            xs = list(range(n))
+            mx, my = sum(xs)/n, sum(vals)/n
+            den = sum((x-mx)**2 for x in xs)
+            trend_slope = sum((xs[k]-mx)*(vals[k]-my) for k in range(n))/den if den else 0.0
+            trend_dir = "worsening" if trend_slope > .005 else "improving" if trend_slope < -.005 else "stable"
+
+        try:
+            clinical_summary = llm.get_clinical_summary(
+                patient_id=patient_id, patient_data=patient,
+                latest_reading={**latest, **inference_result},
+                trend={"direction": trend_dir, "slope": trend_slope})
+        except Exception as err:
+            print(f"[REPORT] Summary fallback: {err}")
+            clinical_summary = (
+                f"Source: {session_context.get('source')}. Server inference: "
+                f"{inference_result.get('risk_level', 'Unavailable')} risk; "
+                f"score {inference_result.get('risk_score', 'Unavailable')}; "
+                f"KL stage {inference_result.get('kl_grade_label', 'Not determined')}. "
+                "Screening results require clinician interpretation."
+            )
+
+        risk_score = inference_result.get("risk_score")
+        diet_plan, exercises = {}, []
+        if risk_score is not None:
+            try:
+                diet_plan = llm.generate_diet_plan({**patient, "risk_score": risk_score,
+                    "risk_level": inference_result.get("risk_level", "Unavailable")}) or {}
+            except Exception as err:
+                print(f"[REPORT] Diet plan unavailable: {err}")
+            exercise_row = db.get_latest_exercise(patient_id)
+            exercises = exercise_row.get("protocol", []) if exercise_row else []
+            if not exercises:
+                try:
+                    agg = inference_result.get("aggregated_metrics", {})
+                    exercises = llm.generate_exercise_protocol(
+                        risk_score=risk_score,
+                        rom_deg=agg.get("active_rom_deg", latest.get("flex_angle_deg")),
+                        gait_symmetry=agg.get("step_symmetry", latest.get("step_symmetry"))) or []
+                except Exception as err:
+                    print(f"[REPORT] Exercise plan unavailable: {err}")
+
         pdf_path = rpt.generate_report(
-            patient_id       = patient_id,
-            patient          = patient,
-            readings         = readings,
-            trend            = trend,
-            clinical_summary = clinical_summary,
-            diet_plan        = diet_plan,
-            exercises        = exercises,
-        )
-
-        summary = {
-            "patient_id":   patient_id,
-            "risk_score":   latest_reading.get("risk_score", 0),
-            "total_readings": len(readings),
-            "trend":        trend_dir,
-        }
+            patient_id=patient_id, patient=patient, readings=readings,
+            trend=trend, clinical_summary=clinical_summary, diet_plan=diet_plan,
+            exercises=exercises, session_context=session_context)
+        summary = {"patient_id": patient_id, "session_id": selected_session_id,
+                   "risk_score": risk_score, "sample_count": session_context.get("sample_count", 1),
+                   "source": session_context.get("source"), "trend": trend_dir}
         report_id = db.save_report(patient_id, pdf_path, summary)
-
-        return jsonify({
-            "status":    "ok",
-            "report_id": report_id,
-            "filename":  os.path.basename(pdf_path),
-            "message":   "Report generated successfully"
-        })
+        return jsonify({"status": "ok", "report_id": report_id, "session_id": selected_session_id,
+                        "sample_count": session_context.get("sample_count", 1),
+                        "filename": os.path.basename(pdf_path),
+                        "message": "Session-synchronised clinical report generated successfully"})
     except Exception as e:
         print(f"[ERR] Report generation: {e}")
         return jsonify({"error": str(e)}), 500
