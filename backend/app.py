@@ -55,7 +55,7 @@ import time
 import random
 import threading
 from functools import wraps
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 from flask import Flask, request, jsonify, send_from_directory, send_file, session
@@ -78,7 +78,7 @@ app.config['SECRET_KEY'] = os.environ.get('FLASK_SECRET_KEY') or os.urandom(32)
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_SECURE'] = os.environ.get('COOKIE_SECURE', '1').lower() in ('1', 'true', 'yes')
-app.config['PERMANENT_SESSION_LIFETIME'] = 60 * 60 * 8
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=8)
 CORS(app, origins="*")
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
