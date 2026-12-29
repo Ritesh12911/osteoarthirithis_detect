@@ -301,6 +301,8 @@ def _build_sensor_table(styles, readings):
         ("Audio RMS", latest.get("audio_rms"), avg("audio_rms"), "Device-specific scale", "Not assessed" if latest.get("audio_rms") is None else "Recorded"),
         ("Flex Stiffness", latest.get("flex_stiffness"), avg("flex_stiffness"), "Device/model scale", "Not assessed" if latest.get("flex_stiffness") is None else "Recorded"),
     ]
+    for metric in metrics:
+        rows.append([metric[0], shown(metric[1]), shown(metric[2]), metric[3], metric[4]])
 
     col_widths = [50*mm, 28*mm, 28*mm, 28*mm, 36*mm]
     t = Table(rows, colWidths=col_widths)
