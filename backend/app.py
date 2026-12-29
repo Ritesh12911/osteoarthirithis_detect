@@ -54,12 +54,14 @@ import json
 import time
 import random
 import threading
+from functools import wraps
 from datetime import datetime
 
 import numpy as np
-from flask import Flask, request, jsonify, send_from_directory, send_file
+from flask import Flask, request, jsonify, send_from_directory, send_file, session
 from flask_socketio import SocketIO, emit
 from flask_cors import CORS
+from werkzeug.security import check_password_hash
 
 # ─── LOCAL IMPORTS ────────────────────────────────────────────────────────────
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -67,10 +69,16 @@ import database as db
 import inference as inf
 import llm_service as llm
 import report_generator as rpt
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ml"))
+import gait_training
 
 # ─── APP SETUP ────────────────────────────────────────────────────────────────
 app = Flask(__name__, static_folder=None)
-app.config['SECRET_KEY'] = 'sih2026-oa-detection-secret'
+app.config['SECRET_KEY'] = os.environ.get('FLASK_SECRET_KEY') or os.urandom(32)
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('COOKIE_SECURE', '1').lower() in ('1', 'true', 'yes')
+app.config['PERMANENT_SESSION_LIFETIME'] = 60 * 60 * 8
 CORS(app, origins="*")
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
@@ -97,6 +105,80 @@ def add_header(response):
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '-1'
     return response
+
+# ─── ADMIN-ONLY GAIT TRAINING ────────────────────────────────────────────────
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        if not session.get("jointsense_admin"):
+            return jsonify({"error": "Admin authentication required"}), 401
+        return fn(*args, **kwargs)
+    return wrapped
+
+@app.route("/api/admin/status", methods=["GET"])
+def admin_status():
+    configured = bool(os.environ.get("ADMIN_USERNAME") and os.environ.get("ADMIN_PASSWORD_HASH") and os.environ.get("FLASK_SECRET_KEY"))
+    return jsonify({"configured": configured, "authenticated": bool(session.get("jointsense_admin"))})
+
+@app.route("/api/admin/login", methods=["POST"])
+def admin_login():
+    body = request.get_json(silent=True) or {}
+    username = os.environ.get("ADMIN_USERNAME", "")
+    password_hash = os.environ.get("ADMIN_PASSWORD_HASH", "")
+    if not username or not password_hash or not os.environ.get("FLASK_SECRET_KEY"):
+        return jsonify({"error": "Admin access is not configured on the server."}), 503
+    supplied_user = str(body.get("username", ""))
+    supplied_password = str(body.get("password", ""))
+    import hmac
+    if hmac.compare_digest(supplied_user, username) and check_password_hash(password_hash, supplied_password):
+        session.clear()
+        session["jointsense_admin"] = True
+        session.permanent = True
+        return jsonify({"status": "ok", "authenticated": True})
+    return jsonify({"error": "Invalid admin credentials."}), 401
+
+@app.route("/api/admin/logout", methods=["POST"])
+def admin_logout():
+    session.clear()
+    return jsonify({"status": "ok", "authenticated": False})
+
+@app.route("/api/admin/gait/summary", methods=["GET"])
+@admin_required
+def admin_gait_summary():
+    return jsonify({"status": "ok", "data": gait_training.dataset_summary()})
+
+@app.route("/api/admin/gait/upload", methods=["POST"])
+@admin_required
+def admin_gait_upload():
+    upload = request.files.get("file")
+    if not upload or not upload.filename.lower().endswith(".csv"):
+        return jsonify({"error": "Upload a CSV file."}), 400
+    try:
+        raw = upload.read(5 * 1024 * 1024 + 1)
+        if len(raw) > 5 * 1024 * 1024:
+            return jsonify({"error": "CSV must be 5 MB or smaller."}), 413
+        count = gait_training.import_csv(raw.decode("utf-8-sig"))
+        return jsonify({"status": "ok", "imported_rows": count, "data": gait_training.dataset_summary()})
+    except (UnicodeDecodeError, ValueError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        app.logger.exception("Gait CSV import failed")
+        return jsonify({"error": "Could not import CSV."}), 500
+
+@app.route("/api/admin/gait/train", methods=["POST"])
+@admin_required
+def admin_gait_train():
+    try:
+        metrics = gait_training.train_candidate()
+        return jsonify({"status": "candidate_trained", "metrics": metrics,
+                        "message": "Candidate saved separately. It has NOT been activated for clinical screening."})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        app.logger.exception("Gait candidate training failed")
+        return jsonify({"error": "Training failed. Check server logs."}), 500
+
 
 @app.route("/api/health", methods=["GET"])
 def health_check():
