@@ -11,6 +11,7 @@ import math
 import os
 import pickle
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import numpy as np
@@ -22,8 +23,9 @@ from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "gait_training.db")
-MODEL_PATH = os.path.join(BASE_DIR, "models", "gait_candidate.pkl")
+DATA_DIR = os.environ.get("JOINTSENSE_DATA_DIR", BASE_DIR)
+DB_PATH = os.path.join(DATA_DIR, "gait_training.db")
+MODEL_PATH = os.path.join(DATA_DIR, "gait_candidate.pkl")
 FEATURES = [
     "step_symmetry", "cadence_spm", "gyro_range_deg", "flex_angle_deg",
     "accel_rms_x", "accel_rms_y", "accel_rms_z"
@@ -31,10 +33,19 @@ FEATURES = [
 LABELS = {"normal", "knee_oa", "other_gait"}
 REQUIRED = {"participant_id", "label", "consent_confirmed", "clinician_verified", *FEATURES}
 
+@contextmanager
 def _conn():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def init_store():
     with _conn() as conn:
@@ -102,9 +113,9 @@ def train_candidate():
     X = np.array([[json.loads(r["features_json"])[f] for f in FEATURES] for r in rows], dtype=float)
     for label in LABELS:
         people = len(set(groups[y == label]))
-        if people < 2:
-            raise ValueError(f"Need at least 2 different participants labelled '{label}' before training.")
-    splitter = GroupShuffleSplit(n_splits=30, test_size=0.25, random_state=42)
+        if people < 3:
+            raise ValueError(f"Need at least 3 different participants labelled '{label}' for a participant-independent train/test evaluation.")
+    splitter = GroupShuffleSplit(n_splits=150, test_size=0.25, random_state=42)
     split = None
     for train_idx, test_idx in splitter.split(X, y, groups):
         if set(y[train_idx]) == LABELS and set(y[test_idx]) == LABELS:
