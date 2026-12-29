@@ -2614,6 +2614,8 @@ function switchTab(tabId) {
     checkLLMStatus();
     if (activeAITab === 'diet') loadDietPlan();
     else if (activeAITab === 'exercises') loadExercises();
+  } else if (tabId === 'gait-training') {
+    checkAdminTrainingStatus();
   }
 }
 
@@ -3847,6 +3849,106 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+
+// ── ADMIN GAIT TRAINING WORKSPACE ─────────────────────────────
+async function checkAdminTrainingStatus() {
+  const loginPanel = document.getElementById('admin-login-panel');
+  const trainingPanel = document.getElementById('admin-training-panel');
+  const message = document.getElementById('admin-login-message');
+  try {
+    const res = await fetch(`${SERVER_URL}/api/admin/status`, { credentials: 'same-origin' });
+    const data = await res.json();
+    if (loginPanel) loginPanel.style.display = data.authenticated ? 'none' : 'block';
+    if (trainingPanel) trainingPanel.style.display = data.authenticated ? 'block' : 'none';
+    if (!data.configured && message) message.textContent = 'Admin access is not configured. Set ADMIN_USERNAME, ADMIN_PASSWORD_HASH and FLASK_SECRET_KEY in the server environment.';
+    if (data.authenticated) loadGaitDatasetSummary();
+  } catch (err) {
+    if (message) message.textContent = 'Unable to contact the admin service.';
+  }
+}
+
+async function adminLogin(event) {
+  if (event) event.preventDefault();
+  const message = document.getElementById('admin-login-message');
+  const username = document.getElementById('admin-user-id')?.value || '';
+  const password = document.getElementById('admin-user-password')?.value || '';
+  try {
+    const res = await fetch(`${SERVER_URL}/api/admin/login`, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Login failed');
+    document.getElementById('admin-user-password').value = '';
+    if (message) message.textContent = 'Administrator authenticated.';
+    checkAdminTrainingStatus();
+  } catch (err) {
+    if (message) message.textContent = err.message;
+  }
+}
+
+async function adminLogout() {
+  await fetch(`${SERVER_URL}/api/admin/logout`, { method: 'POST', credentials: 'same-origin' });
+  checkAdminTrainingStatus();
+}
+
+async function loadGaitDatasetSummary() {
+  const box = document.getElementById('gait-dataset-summary');
+  if (!box) return;
+  try {
+    const res = await fetch(`${SERVER_URL}/api/admin/gait/summary`, { credentials: 'same-origin' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not load dataset');
+    const classes = data.data.classes || {};
+    const lines = Object.entries(classes).map(([label, v]) =>
+      `<div style="display:flex;justify-content:space-between;padding:5px 0"><span>${escapeHtml(label)}</span><strong>${v.rows} trials · ${v.participants} participants</strong></div>`
+    ).join('');
+    box.innerHTML = `<strong>Dataset: ${data.data.total_rows} walking trials</strong>${lines || '<p>No gait samples imported yet.</p>'}<p style="font-size:11px;color:var(--text-secondary);margin-top:8px">Features: ${data.data.features.map(escapeHtml).join(', ')}</p>`;
+  } catch (err) { box.textContent = err.message; }
+}
+
+async function uploadGaitCSV() {
+  const file = document.getElementById('gait-csv-file')?.files?.[0];
+  const result = document.getElementById('gait-training-result');
+  if (!file) { if (result) result.textContent = 'Choose a CSV file first.'; return; }
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const res = await fetch(`${SERVER_URL}/api/admin/gait/upload`, { method: 'POST', credentials: 'same-origin', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'CSV import failed');
+    if (result) result.textContent = `Imported ${data.imported_rows} gait trials.`;
+    loadGaitDatasetSummary();
+  } catch (err) { if (result) result.textContent = err.message; }
+}
+
+async function trainGaitModel() {
+  const result = document.getElementById('gait-training-result');
+  const button = document.getElementById('gait-train-btn');
+  if (button) { button.disabled = true; button.textContent = 'Training…'; }
+  if (result) result.textContent = 'Training participant-separated candidate model…';
+  try {
+    const res = await fetch(`${SERVER_URL}/api/admin/gait/train`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Training failed');
+    const m = data.metrics;
+    if (result) result.textContent = `Candidate trained (not deployed)\nRows: ${m.rows}\nParticipants: ${m.participants}\nTrain/test participants: ${m.train_participants}/${m.test_participants}\nAccuracy: ${(m.accuracy * 100).toFixed(1)}%\nBalanced accuracy: ${(m.balanced_accuracy * 100).toFixed(1)}%\nMacro F1: ${(m.macro_f1 * 100).toFixed(1)}%\n\n${m.warning}`;
+  } catch (err) { if (result) result.textContent = err.message; }
+  finally { if (button) { button.disabled = false; button.textContent = 'Train candidate model'; } }
+}
+
+function downloadGaitTemplate() {
+  const header = ['participant_id','label','consent_confirmed','clinician_verified','step_symmetry','cadence_spm','gyro_range_deg','flex_angle_deg','accel_rms_x','accel_rms_y','accel_rms_z'];
+  const blob = new Blob([header.join(',') + '\\n'], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'jointsense_gait_training_template.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
 // ── INIT ON LOAD ───────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', () => {
   initCharts();
@@ -4071,6 +4173,13 @@ function _applyUserProfile(user) {
 
   console.log('[AUTH] Profile applied:', user.name, '—', user.patient_id);
 }
+
+window.checkAdminTrainingStatus = checkAdminTrainingStatus;
+window.adminLogin = adminLogin;
+window.adminLogout = adminLogout;
+window.uploadGaitCSV = uploadGaitCSV;
+window.trainGaitModel = trainGaitModel;
+window.downloadGaitTemplate = downloadGaitTemplate;
 
 window.openAuthModal    = openAuthModal;
 window.closeAuthModal   = closeAuthModal;
