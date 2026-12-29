@@ -56,6 +56,41 @@ osteoarthirithis_detect/
 
 ---
 
+## 🧠 Admin Gait Training (Experimental)
+
+The dashboard includes an **Admin Gait Training** workspace. The server protects its APIs with a signed Flask session; the admin credentials are not stored in source code.
+
+Configure these environment variables on the backend host:
+
+- `FLASK_SECRET_KEY`: a long, random secret used to sign sessions.
+- `ADMIN_USERNAME`: administrator login ID.
+- `ADMIN_PASSWORD_HASH`: Werkzeug password hash (never put a plaintext password in GitHub).
+- `COOKIE_SECURE=1`: keep secure session cookies enabled on HTTPS.
+- `JOINTSENSE_DATA_DIR`: writable persistent-disk directory for the gait dataset and candidate artifact. On Render, attach a persistent disk and point this variable to its mount path; the default application filesystem may be ephemeral.
+
+Generate a password hash locally with:
+
+```bash
+python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('CHOOSE_A_NEW_PASSWORD'))"
+```
+
+Set the resulting hash as `ADMIN_PASSWORD_HASH` in the host's private environment settings. Do not commit the hash or password.
+
+### Gait CSV format
+
+Use one row per walking trial, with a pseudonymous participant ID. Required columns:
+
+```csv
+participant_id,label,consent_confirmed,clinician_verified,step_symmetry,cadence_spm,gyro_range_deg,flex_angle_deg,accel_rms_x,accel_rms_y,accel_rms_z
+```
+
+Allowed labels are `normal`, `knee_oa`, and `other_gait`. Both consent and clinician verification must be true for every row. At least three different participants in each class are required. The model uses participant-separated train/test evaluation to reduce leakage from repeated trials of the same person.
+
+Training saves an experimental candidate artifact separately. **It does not replace or modify the live screening model.** The current workflow does not yet extract all gait features directly from raw IMU streams; the uploaded CSV must contain trial-level features calculated from the recorded walking session. Do not upload names, phone numbers, ABHA IDs, or other direct identifiers.
+
+This is a research workflow, not a clinically validated diagnostic feature. A gait pattern cannot by itself establish an OA diagnosis. Clinical labels, institutional approvals, external validation, and a formal model review are required before any candidate is considered for patient-care use.
+
+---
 ## 🔌 Hardware Pin Mapping (OsteoBelt Hub PCB · XIAO ESP32-S3)
 
 | Sensor / Component | Module | Interface | Pins |
