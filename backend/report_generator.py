@@ -341,6 +341,7 @@ def _build_session_details(styles, context):
         ["Duration", f"{context.get('duration_s')} seconds" if context.get("duration_s") is not None else "Not recorded"],
         ["Raw epochs", str(context.get("sample_count", len(samples) or 1))],
         ["Inference method", str(inference.get("method") or "Not available")],
+        ["Risk calculation", str(inference.get("risk_score_method") or "Model inference")],
         ["Sensor data quality", str(quality.get("quality_label") or "Not scored") + (f" ({quality.get('channel_coverage_pct')}% channel coverage)" if quality.get("channel_coverage_pct") is not None else "")],
         ["Model confidence", f"{float(inference['confidence']):.1%}" if isinstance(inference.get("confidence"), (int, float)) else "Not reported"],
         ["KL stage", str(inference.get("kl_grade_label") or "Not determined")]
