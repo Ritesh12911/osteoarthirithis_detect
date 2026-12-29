@@ -134,11 +134,11 @@ def _build_header(styles, patient_id, patient):
     # Full-width header banner (simulated with a table)
     header_data = [[
         Paragraph(
-            '<font color="#22d3ee"><b>OA</b></font><font color="#a78bfa">Detect</font> <font color="#94a3b8">3D</font>',
+            '<font color="#22d3ee"><b>Joint</b></font><font color="#a78bfa">Sense</font>',
             ParagraphStyle('hdr', fontName='Helvetica-Bold', fontSize=22, textColor=white, alignment=TA_LEFT)
         ),
         Paragraph(
-            '<font color="#94a3b8">Clinical Screening Report</font><br/>'
+            '<font color="#94a3b8">AI-Assisted Knee Screening Report</font><br/>'
             '<font color="#64748b" size="9"> -  - MDoNER - North Eastern Region</font>',
             ParagraphStyle('hdr2', fontName='Helvetica', fontSize=10, textColor=white, alignment=TA_RIGHT)
         )
