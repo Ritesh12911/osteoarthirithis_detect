@@ -493,6 +493,8 @@ def generate_report():
                         supplied_samples = persisted_samples
                 except (TypeError, ValueError):
                     pass
+            else:
+                selected_session_id = None
 
         if supplied_samples:
             if not isinstance(supplied_samples, list) or len(supplied_samples) < 3:
