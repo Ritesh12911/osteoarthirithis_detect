@@ -224,7 +224,7 @@ class OAInferenceEngine:
         # Build composite feature dictionary representing the full movement session
         agg_features = {
             "audio_rms":         round(mean_rms, 4),
-            "dominant_freq_hz":  float(np.median([s.get("dominant_freq_hz", 150) for s in samples])) if samples else 150.0,
+            "dominant_freq_hz":  float(np.median(values["microphone"]["frequency"])) if values["microphone"]["frequency"] else 150.0,
             "crepitus_score":    round(float(0.6 * mean_crep + 0.4 * p90_crep), 3),
             "joint_temp_c":      round(mean_temp, 2),
             "temp_asymmetry":    round(mean_asym, 2),
