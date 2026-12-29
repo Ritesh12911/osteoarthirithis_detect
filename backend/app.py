@@ -474,6 +474,26 @@ def generate_report():
         selected_session_id = body.get("session_id")
         session_context, readings, inference_result = {}, [], {}
 
+        if supplied_samples and selected_session_id is not None:
+            # Reuse the exact persisted screening record when available; this
+            # prevents duplicate history rows each time the PDF is downloaded.
+            conn = db.get_conn()
+            try:
+                stored_row = conn.execute(
+                    "SELECT * FROM sessions WHERE id=? AND patient_id=?",
+                    (int(selected_session_id), patient_id)
+                ).fetchone()
+            finally:
+                conn.close()
+            if stored_row:
+                try:
+                    stored_raw = json.loads(dict(stored_row).get("raw_data") or "{}")
+                    persisted_samples = stored_raw.get("_screening_samples") or []
+                    if persisted_samples:
+                        supplied_samples = persisted_samples
+                except (TypeError, ValueError):
+                    pass
+
         if supplied_samples:
             if not isinstance(supplied_samples, list) or len(supplied_samples) < 3:
                 return jsonify({"error": "Too few raw samples for a reliable session report."}), 422
@@ -493,7 +513,8 @@ def generate_report():
                 "source": "completed_movement_screening",
                 "completed_at": datetime.utcnow().isoformat() + "Z"
             }
-            selected_session_id = db.insert_session(rep_sample, inference_result)
+            if selected_session_id is None:
+                selected_session_id = db.insert_session(rep_sample, inference_result)
             session_context = {
                 "session_id": selected_session_id, "source": "Completed movement screening",
                 "duration_s": duration_s, "sample_count": len(supplied_samples),
