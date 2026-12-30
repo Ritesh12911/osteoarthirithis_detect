@@ -1,1 +1,80 @@
-(function(){function msg(t){document.getElementById('doctor-auth-message').textContent=t;}window.doctorLogout=async function(){await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'});location.reload();};window.doctorAuthTab=function(t){document.getElementById('doctor-login-form').style.display=t==='login'?'grid':'none';document.getElementById('doctor-register-form').style.display=t==='register'?'grid':'none';msg('');};window.doctorLogin=async function(e){e.preventDefault();try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({email:document.getElementById('doctor-email').value,password:document.getElementById('doctor-password').value})});const d=await r.json();if(!r.ok)throw Error(d.error);location.reload();}catch(x){msg(x.message||'Login failed');}};window.doctorRegister=async function(e){e.preventDefault();try{const r=await fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({full_name:document.getElementById('doctor-name').value,email:document.getElementById('doctor-new-email').value,password:document.getElementById('doctor-new-password').value,clinic:document.getElementById('doctor-clinic').value,registration_number:document.getElementById('doctor-reg-number').value})});const d=await r.json();if(!r.ok)throw Error(d.error);msg(d.message);doctorAuthTab('login');}catch(x){msg(x.message||'Registration failed');}};document.addEventListener('DOMContentLoaded',async()=>{const gate=document.getElementById('doctor-auth-gate');try{const r=await fetch('/api/auth/me',{credentials:'same-origin'});gate.style.display=r.ok?'none':'flex';document.getElementById('doctor-logout').style.display=r.ok?'block':'none';}catch(e){gate.style.display='flex';}});})();
+(function () {
+  'use strict';
+
+  const field = id => document.getElementById(id);
+  const message = text => { field('doctor-auth-message').textContent = text; };
+
+  window.doctorAuthTab = function (tab) {
+    field('doctor-login-form').style.display = tab === 'login' ? 'grid' : 'none';
+    field('doctor-register-form').style.display = tab === 'register' ? 'grid' : 'none';
+    message('');
+  };
+
+  async function submit(form, action, details) {
+    const buttons = form.querySelectorAll('button');
+    buttons.forEach(button => { button.disabled = true; });
+    message(action === 'login' ? 'Signing in…' : 'Requesting verification email…');
+    try {
+      const result = await fetch('/api/auth/' + action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(details)
+      });
+      const data = await result.json();
+      if (!result.ok) throw new Error(data.error || 'Please try again.');
+      if (action === 'login') {
+        location.reload();
+        return;
+      }
+      if (action === 'register') {
+        form.reset();
+        field('doctor-email').value = details.email;
+        field('doctor-password').value = '';
+        window.doctorAuthTab('login');
+      }
+      message(data.message);
+    } catch (error) {
+      message(error.message || 'Please try again.');
+    } finally {
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+
+  window.doctorLogin = function (event) {
+    event.preventDefault();
+    const action = event.submitter?.id === 'doctor-resend' ? 'resend' : 'login';
+    return submit(event.currentTarget, action, {
+      email: field('doctor-email').value,
+      password: field('doctor-password').value
+    });
+  };
+
+  window.doctorRegister = function (event) {
+    event.preventDefault();
+    return submit(event.currentTarget, 'register', {
+      full_name: field('doctor-name').value,
+      email: field('doctor-new-email').value,
+      password: field('doctor-new-password').value,
+      clinic: field('doctor-clinic').value,
+      registration_number: field('doctor-reg-number').value
+    });
+  };
+
+  window.doctorLogout = async function () {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    location.reload();
+  };
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    let authenticated = false;
+    try {
+      const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
+      authenticated = response.ok && (await response.json()).authenticated === true;
+    } catch {
+      // Leave the sign-in form visible when the service is unavailable.
+    }
+    field('doctor-auth-gate').style.display = authenticated ? 'none' : 'flex';
+    field('doctor-logout').style.display = authenticated ? 'block' : 'none';
+  });
+})();

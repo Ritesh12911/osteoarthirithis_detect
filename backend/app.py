@@ -69,7 +69,7 @@ from backend import database as db
 from backend import inference as inf
 from backend import llm_service as llm
 from backend import report_generator as rpt
-from backend import storage
+from backend import storage, verification_email
 from ml import gait_training
 
 # ─── APP SETUP ────────────────────────────────────────────────────────────────
@@ -86,11 +86,11 @@ DASHBOARD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 
 
 # Doctor accounts use verified email and per-doctor patient ownership.
-import hashlib, secrets, smtplib
-from email.message import EmailMessage
+import hashlib, secrets, re
+from contextlib import closing
 from werkzeug.security import generate_password_hash
 
-AUTH_PUBLIC = {"/api/health", "/api/auth/register", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/reference", "/api/model_info", "/api/ml/model-info", "/api/llm/status"}
+AUTH_PUBLIC = {"/api/health", "/api/auth/register", "/api/auth/resend", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/reference", "/api/model_info", "/api/ml/model-info", "/api/llm/status"}
 
 def doctor_id():
     return session.get("doctor_id")
@@ -117,33 +117,77 @@ def doctor_workspace_guard():
             return jsonify({"error":"Patient not found in your workspace."}),404
     return None
 
-@app.route("/api/auth/register",methods=["POST"])
+@app.route("/api/auth/register", methods=["POST"])
+@app.route("/api/auth/resend", methods=["POST"])
 def auth_register():
-    b=request.get_json(silent=True) or {}
-    name=str(b.get("full_name","")).strip(); email=str(b.get("email","")).strip().lower(); password=str(b.get("password",""))
-    if not name or len(name)>120 or "@" not in email or len(email)>254 or len(password)<12:
-        return jsonify({"error":"Enter a valid name/email and a password of at least 12 characters."}),400
-    host=os.getenv("SMTP_HOST"); user=os.getenv("SMTP_USERNAME"); secret=os.getenv("SMTP_PASSWORD"); sender=os.getenv("SMTP_FROM",user or "")
-    if not all((host,user,secret,sender,os.getenv("APP_BASE_URL"))):
-        return jsonify({"error":"Email verification is not configured by the platform administrator."}),503
-    token=secrets.token_urlsafe(32); digest=hashlib.sha256(token.encode()).hexdigest()
-    conn=db.get_conn()
+    resend = request.path == "/api/auth/resend"
+    b = request.get_json(silent=True)
+    if not isinstance(b, dict):
+        return jsonify(error="Enter your registration details."), 400
+    name = str(b.get("full_name", "")).strip()
+    email = str(b.get("email", "")).strip().lower()
+    password = b.get("password")
+    if (not resend and (not name or len(name) > 120)) or not isinstance(password, str) or len(password) < 12:
+        return jsonify(error="Enter your details and a password of at least 12 characters."), 400
+    if len(email) > 254 or not re.fullmatch(r'[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+', email):
+        return jsonify(error="Enter one valid email address."), 400
+
     try:
-        conn.execute("INSERT INTO doctors(full_name,email,password_hash,clinic,registration_number,verification_token_hash,verification_expires_at) VALUES(?,?,?,?,?,?,datetime('now','+30 minutes'))",(name,email,generate_password_hash(password),str(b.get("clinic",""))[:160],str(b.get("registration_number",""))[:80],digest))
-        conn.commit()
-    except Exception:
-        conn.close(); return jsonify({"error":"This email may already be registered."}),409
-    conn.close()
-    msg=EmailMessage(); msg["Subject"]="Verify your JointSense doctor account"; msg["From"]=sender; msg["To"]=email
-    msg.set_content("Verify your account within 30 minutes: "+os.getenv("APP_BASE_URL").rstrip("/")+"/api/auth/verify?token="+token)
+        config = verification_email.configuration()
+    except verification_email.MailConfigurationError as exc:
+        app.logger.warning("Verification email unavailable. %s", exc)
+        return jsonify(error="Email setup is incomplete. No email was sent. Contact the JointSense administrator."), 503
+
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with closing(db.get_conn()) as conn, conn:
+        if resend:
+            previous = conn.execute(
+                "SELECT id, password_hash, verification_token_hash, verification_expires_at "
+                "FROM doctors WHERE email=? AND email_verified=0 AND is_active=1", (email,)
+            ).fetchone()
+            if not previous or not check_password_hash(previous["password_hash"], password):
+                return jsonify(error="Check your login details or register if you haven't created an account."), 400
+            changed = conn.execute("""
+                UPDATE doctors SET verification_token_hash=?, verification_expires_at=datetime('now','+30 minutes')
+                WHERE id=? AND email_verified=0 AND is_active=1
+                AND (verification_expires_at IS NULL OR verification_expires_at <= datetime('now','+29 minutes'))
+            """, (digest, previous["id"]))
+            if not changed.rowcount:
+                return jsonify(error="Wait a minute before requesting another verification email."), 429
+        else:
+            inserted = conn.execute("""
+                INSERT INTO doctors(full_name, email, password_hash, clinic, registration_number,
+                                    verification_token_hash, verification_expires_at)
+                VALUES(?,?,?,?,?,?,datetime('now','+30 minutes')) ON CONFLICT(email) DO NOTHING
+            """, (name, email, generate_password_hash(password), str(b.get("clinic", ""))[:160],
+                  str(b.get("registration_number", ""))[:80], digest))
+            if not inserted.rowcount:
+                return jsonify(error="This email is registered. Use Login to sign in or resend verification."), 409
+
     try:
-        with smtplib.SMTP(host,int(os.getenv("SMTP_PORT","587")),timeout=15) as smtp:
-            smtp.starttls(); smtp.login(user,secret); smtp.send_message(msg)
-    except Exception:
-        app.logger.exception("Verification email delivery failed")
-        conn=db.get_conn(); conn.execute("DELETE FROM doctors WHERE email=? AND email_verified=0",(email,)); conn.commit(); conn.close()
-        return jsonify({"error":"Verification email could not be sent. Try again later."}),503
-    return jsonify({"status":"pending_verification","message":"Check your email and verify your account before signing in."}),201
+        verification_email.send_verification(config, email, token)
+    except Exception as exc:
+        # Provider responses may contain email addresses or credentials.
+        reason = str(exc) if isinstance(exc, verification_email.DeliveryError) else type(exc).__name__
+        app.logger.error("Verification email failed (%s). %s", config[1], reason)
+        with closing(db.get_conn()) as conn, conn:
+            if resend:
+                conn.execute("""
+                    UPDATE doctors SET verification_token_hash=?, verification_expires_at=?
+                    WHERE id=? AND email_verified=0 AND verification_token_hash=?
+                """, (previous["verification_token_hash"], previous["verification_expires_at"],
+                      previous["id"], digest))
+            else:
+                conn.execute("DELETE FROM doctors WHERE email=? AND email_verified=0 AND verification_token_hash=?",
+                             (email, digest))
+        if config[1] == "resend" and not os.getenv("RESEND_FROM", "").strip():
+            return jsonify(error="Email delivery failed. In test mode, use your Resend account email and check the sender setup."), 503
+        return jsonify(error="Verification email could not be sent. Please try again later."), 503
+
+    return jsonify(status="pending_verification",
+                   message="Check your inbox and spam folder. The newest verification link expires in 30 minutes."), 200 if resend else 201
+
 
 @app.route("/api/auth/verify")
 def auth_verify():
@@ -280,6 +324,7 @@ def health_check():
         "version": "2.1.0",
         "revision": os.environ.get("RENDER_GIT_COMMIT", "")[:12] or None,
         "storage": "configured" if storage.DATA_DIR else "local",
+        "email_configured": verification_email.configured(),
         "timestamp": datetime.now().isoformat()
     })
 

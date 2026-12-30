@@ -76,6 +76,25 @@ python -c "from werkzeug.security import generate_password_hash; print(generate_
 
 Set the resulting hash as `ADMIN_PASSWORD_HASH` in the host's private environment settings. Do not commit the hash or password.
 
+### Doctor verification email
+
+JointSense requires a verified email before sign-in. Configure one sender in the backend environment. Keep all keys and passwords out of Git and the dashboard code.
+
+**Render inbox test**
+
+1. Sign up for [Resend](https://resend.com/signup) with the address you will use in the Doctor Portal. Create an [API key](https://resend.com/api-keys) with Sending access.
+2. In Render, open JointSense → Environment. Add `RESEND_API_KEY` privately and select **Save and deploy**. Leave `RESEND_FROM` unset for this test. The default sender can only deliver to your Resend account's email address.
+3. Check `/api/health`. The `email_configured` flag checks local settings only. Confirm delivery in the recipient inbox and the provider's email logs.
+4. Register in the Doctor Portal and open the email link within 30 minutes. To request a replacement, enter the same email and password on Login and choose **Resend verification email**. Wait at least one minute between sends. Only the newest successfully requested link works.
+
+For other recipients, [verify a domain](https://resend.com/domains) and set `RESEND_FROM` to an address on that domain. Resend uses HTTPS and takes precedence when the API key is present. The [Render free tier](https://render.com/docs/free) blocks common SMTP ports.
+
+**Other settings**
+
+- The verification link uses `APP_BASE_URL` if set, otherwise Render's `RENDER_EXTERNAL_URL`. For a custom domain, set `APP_BASE_URL` to its public HTTPS origin. Local development also accepts an HTTP localhost address.
+- For existing SMTP deployments, leave `RESEND_API_KEY` unset. Configure `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and optionally `SMTP_FROM` (defaults to username) and `SMTP_PORT` (587 for STARTTLS by default, 465 for implicit TLS).
+- Pending registrations and verified accounts use SQLite. On a service with temporary storage, a redeploy can invalidate links and remove accounts. See the storage instructions below.
+
 ### Storage on Render
 
 For durable storage, set `JOINTSENSE_DATA_DIR` to the exact, case-sensitive mount path of an [attached persistent disk](https://render.com/docs/disks), for example `/var/data`. Setting the variable alone does not attach a disk.
