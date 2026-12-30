@@ -3483,7 +3483,8 @@ async function checkLLMStatus() {
   try {
     const res = await fetch(`${SERVER_URL}/api/llm/status`);
     if (res.ok) {
-      const d = await res.json();
+      const payload = await res.json();
+      const d = payload.data || payload;
       const badge = document.getElementById('llm-mode-badge');
       if (badge) {
         badge.textContent = d.provider === 'openai' ? '● OpenAI AI Active' : d.provider === 'gemini' ? '● Gemini AI Active' : '● Rule-based Engine';
