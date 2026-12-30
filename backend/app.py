@@ -59,7 +59,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from flask import Flask, request, jsonify, send_from_directory, send_file, session
-from flask_socketio import SocketIO, emit
+from flask_socketio import SocketIO, emit, join_room
 from flask_cors import CORS
 from werkzeug.security import check_password_hash
 
@@ -306,7 +306,7 @@ def receive_data():
         row_id = db.insert_session(data, result)
 
         payload = _build_payload(row_id, data, result)
-        socketio.emit("live_data", payload)
+        socketio.emit("live_data", payload, room="doctor_" + str(doctor_id()))
 
         if result.get("risk_level") in ("HIGH", "CRITICAL"):
             socketio.emit("alert", {
@@ -405,7 +405,7 @@ def complete_screening():
             print(f"[DB] Session insert notice: {db_err}")
 
         # Broadcast completed screening event to dashboard clients
-        socketio.emit("screening_complete", screening_result)
+        socketio.emit("screening_complete", screening_result, room="doctor_" + str(doctor_id()))
 
         return jsonify({
             "status": "ok",
@@ -829,7 +829,7 @@ def download_report(report_id):
     conn_reports = db.get_conn()
     try:
         row = conn_reports.execute(
-            "SELECT pdf_path FROM reports WHERE id=?", (report_id,)
+            "SELECT r.pdf_path FROM reports r JOIN patients p ON p.patient_id=r.patient_id WHERE r.id=? AND p.doctor_id=?", (report_id, doctor_id())
         ).fetchone()
     finally:
         conn_reports.close()
@@ -949,7 +949,7 @@ def get_exercises():
 @app.route("/api/exercises/generate", methods=["POST"])
 def generate_exercises():
     body       = request.get_json(force=True) or {}
-    patient_id = body.get("patient_id", "PATIENT_001")
+    patient_id = body.get("patient_id")
     patient    = db.get_patient(patient_id) or {}
     latest     = (db.get_history(limit=1, patient_id=patient_id) or [{}])[0]
 
@@ -1077,6 +1077,8 @@ def _generate_oa_sample(patient_id: str) -> dict:
 
 @socketio.on("connect")
 def on_connect():
+    if not doctor_id(): return False
+    join_room("doctor_" + str(doctor_id()))
     print(f"[WS] Client connected: {request.sid}")
     emit("connected", {"message": "OA Detection System — Connected", "version": "2.0.0"})
 
@@ -1088,7 +1090,7 @@ def on_disconnect():
 
 @socketio.on("subscribe")
 def on_subscribe(data):
-    patient_id = data.get("patient_id", "PATIENT_001")
+    patient_id = data.get("patient_id")
     print(f"[WS] {request.sid} subscribed to patient {patient_id}")
     emit("subscribed", {"patient_id": patient_id})
 
