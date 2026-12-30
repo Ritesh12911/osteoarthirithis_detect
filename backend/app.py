@@ -315,7 +315,7 @@ def receive_data():
                 "risk_level": result["risk_level"],
                 "message":    f"⚠️ OA Risk Alert for {data['patient_id']}: "
                               f"{result['risk_level']} ({result['risk_score']*100:.0f}%)"
-            })
+            }, room="doctor_" + str(doctor_id()))
 
         return jsonify({
             "status":            "ok",
