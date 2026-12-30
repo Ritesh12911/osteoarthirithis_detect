@@ -1091,7 +1091,10 @@ def on_disconnect():
 @socketio.on("subscribe")
 def on_subscribe(data):
     patient_id = data.get("patient_id")
-    print(f"[WS] {request.sid} subscribed to patient {patient_id}")
+    if not owns_patient(patient_id):
+        emit("subscription_error", {"error":"Patient not found in your workspace."})
+        return
+    print(f"[WS] {request.sid} subscribed to an owned patient")
     emit("subscribed", {"patient_id": patient_id})
 
 
