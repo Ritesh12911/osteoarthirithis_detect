@@ -106,8 +106,12 @@ def doctor_workspace_guard():
         return jsonify({"error":"Verified doctor login required."}),401
     body=request.get_json(silent=True) or {}
     pid=request.args.get("patient_id") or body.get("patient_id")
+    if request.path in ("/api/data", "/api/screening") and not pid:
+        return jsonify({"error":"A patient_id belonging to your workspace is required."}),400
     if pid and pid != "ALL" and not owns_patient(pid):
         return jsonify({"error":"Patient not found in your workspace."}),404
+    if request.path in ("/api/compare", "/api/trend", "/api/report/download_latest") and not pid:
+        return jsonify({"error":"A patient_id belonging to your workspace is required."}),400
     if request.path.startswith("/api/patients/"):
         if not owns_patient(request.path.rsplit("/",1)[-1]):
             return jsonify({"error":"Patient not found in your workspace."}),404
@@ -344,7 +348,7 @@ def complete_screening():
     try:
         body = request.get_json(force=True) or {}
         samples = body.get("samples", [])
-        patient_id = body.get("patient_id", "PATIENT_001")
+        patient_id = body.get("patient_id")
         duration_s = body.get("duration_s", 30)
 
         if not samples:
@@ -483,6 +487,9 @@ def get_history():
     limit      = int(request.args.get("limit", 100))
     patient_id = request.args.get("patient_id")
     rows       = db.get_history(limit=limit, patient_id=patient_id)
+    if not patient_id or patient_id == "ALL":
+        owned = {p["patient_id"] for p in db.get_all_patients(doctor_id=doctor_id())}
+        rows = [r for r in rows if r.get("patient_id") in owned]
     return jsonify({"status": "ok", "data": rows, "count": len(rows)})
 
 
@@ -493,12 +500,18 @@ def get_reference():
 
 @app.route("/api/stats")
 def get_stats():
-    return jsonify({"status": "ok", "data": db.get_stats()})
+    owned = {p["patient_id"] for p in db.get_all_patients(doctor_id=doctor_id())}
+    rows = [r for r in db.get_history(limit=100000) if r.get("patient_id") in owned]
+    normal = sum(1 for r in rows if r.get("label") == "Normal")
+    oa = sum(1 for r in rows if r.get("label") == "Early_OA")
+    avg = sum(float(r.get("risk_score") or 0) for r in rows) / len(rows) if rows else 0
+    return jsonify({"status":"ok","data":{"total_sessions":len(rows),"normal_count":normal,"oa_count":oa,"avg_risk_score":round(avg,3),"patient_count":len(owned)}})
 
 
 @app.route("/api/timeseries")
 def get_timeseries():
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
+    if not patient_id: return jsonify({"error":"patient_id is required"}),400
     limit      = int(request.args.get("limit", 50))
     rows       = db.get_time_series(patient_id=patient_id, limit=limit)
     return jsonify({"status": "ok", "data": rows})
@@ -506,7 +519,8 @@ def get_timeseries():
 
 @app.route("/api/compare")
 def get_compare():
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
+    if not patient_id: return jsonify({"error":"patient_id is required"}),400
     history    = db.get_history(limit=1, patient_id=patient_id)
     references = db.get_reference_profiles()
     current = {}
@@ -587,7 +601,8 @@ def patient_detail(patient_id):
 
 @app.route("/api/trend")
 def get_trend():
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
+    if not patient_id: return jsonify({"error":"patient_id is required"}),400
     days       = int(request.args.get("days", 30))
     trend_data = db.get_trend_data(patient_id=patient_id, days=days)
 
@@ -641,7 +656,7 @@ def generate_report():
     """Build a PDF from exact completed test samples or a selected stored session."""
     try:
         body = request.get_json(force=True) or {}
-        patient_id = str(body.get("patient_id") or "PATIENT_001")
+        patient_id = str(body.get("patient_id") or "")
         if patient_id == "ALL":
             return jsonify({"error": "Select an individual patient before generating a report."}), 400
         patient = db.get_patient(patient_id) or {"patient_id": patient_id, "name": patient_id}
@@ -837,7 +852,7 @@ def download_report(report_id):
 @app.route("/api/report/download_latest")
 def download_latest_report():
     """Download the latest report for a patient — returns the file directly."""
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
     reports    = db.get_reports(patient_id)
     if not reports:
         return jsonify({"error": "No reports found for this patient"}), 404
@@ -858,7 +873,7 @@ def download_latest_report():
 def chat():
     """LLM-powered clinical Q&A."""
     body       = request.get_json(force=True) or {}
-    patient_id = body.get("patient_id", "PATIENT_001")
+    patient_id = body.get("patient_id")
     message    = body.get("message", "")
 
     if not message.strip():
@@ -903,7 +918,7 @@ def chat():
 
 @app.route("/api/chat/history")
 def get_chat_history():
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
     limit      = int(request.args.get("limit", 20))
     history    = db.get_chat_history(patient_id=patient_id, limit=limit)
     return jsonify({"status": "ok", "data": history})
@@ -911,7 +926,7 @@ def get_chat_history():
 
 @app.route("/api/chat/clear", methods=["DELETE"])
 def clear_chat():
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
     db.clear_chat_history(patient_id)
     return jsonify({"status": "ok", "message": "Chat history cleared"})
 
@@ -920,7 +935,7 @@ def clear_chat():
 
 @app.route("/api/exercises")
 def get_exercises():
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
     row        = db.get_latest_exercise(patient_id)
     if not row:
         return jsonify({"status": "ok", "exercises": [], "data": [], "message": "No exercise protocol yet. Generate one."})
@@ -964,7 +979,7 @@ def generate_exercises():
 
 @app.route("/api/diet")
 def get_diet():
-    patient_id = request.args.get("patient_id", "PATIENT_001")
+    patient_id = request.args.get("patient_id")
     patient    = db.get_patient(patient_id) or {}
     latest     = (db.get_history(limit=1, patient_id=patient_id) or [{}])[0]
 
