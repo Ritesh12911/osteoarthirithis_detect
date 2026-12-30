@@ -18,7 +18,9 @@ import json
 import os
 from datetime import datetime, timedelta
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oa_sessions.db")
+DATA_DIR = os.environ.get("JOINTSENSE_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
+os.makedirs(DATA_DIR, exist_ok=True)
+DB_PATH = os.path.join(DATA_DIR, "oa_sessions.db")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
