@@ -69,8 +69,11 @@ CREATE TABLE IF NOT EXISTS reference_profiles (
 );
 
 -- [NEW] Patient demographic and clinical profile
+CREATE TABLE IF NOT EXISTS doctors (id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT NOT NULL, email TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL, clinic TEXT DEFAULT '', registration_number TEXT DEFAULT '', email_verified INTEGER NOT NULL DEFAULT 0, verification_token_hash TEXT, verification_expires_at TEXT, is_active INTEGER NOT NULL DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, last_login DATETIME);
+
 CREATE TABLE IF NOT EXISTS patients (
     patient_id      TEXT PRIMARY KEY,
+    doctor_id       INTEGER REFERENCES doctors(id),
     name            TEXT NOT NULL,
     age             INTEGER,
     gender          TEXT,
@@ -128,6 +131,9 @@ def get_conn():
 def init_db():
     conn = get_conn()
     conn.executescript(SCHEMA)
+    cols = {r['name'] for r in conn.execute('PRAGMA table_info(patients)').fetchall()}
+    if 'doctor_id' not in cols: conn.execute('ALTER TABLE patients ADD COLUMN doctor_id INTEGER REFERENCES doctors(id)')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_patients_doctor ON patients(doctor_id)')
     conn.commit()
 
     # Seed reference profiles if empty
@@ -314,31 +320,31 @@ def get_time_series(patient_id: str, limit: int = 50) -> list:
 
 # ─── PATIENT PROFILES ─────────────────────────────────────────────────────────
 
-def get_all_patients() -> list:
+def get_all_patients(doctor_id=None) -> list:
     conn = get_conn()
     try:
-        rows = conn.execute("SELECT * FROM patients ORDER BY created_at DESC").fetchall()
+        rows = (conn.execute("SELECT * FROM patients WHERE doctor_id=? ORDER BY created_at DESC", (doctor_id,)).fetchall() if doctor_id is not None else conn.execute("SELECT * FROM patients ORDER BY created_at DESC").fetchall())
         return [dict(r) for r in rows]
     finally:
         conn.close()
 
 
-def get_patient(patient_id: str) -> dict:
+def get_patient(patient_id: str, doctor_id=None) -> dict:
     conn = get_conn()
     try:
-        row = conn.execute("SELECT * FROM patients WHERE patient_id=?", (patient_id,)).fetchone()
+        row = (conn.execute("SELECT * FROM patients WHERE patient_id=? AND doctor_id=?", (patient_id, doctor_id)).fetchone() if doctor_id is not None else conn.execute("SELECT * FROM patients WHERE patient_id=?", (patient_id,)).fetchone())
         return dict(row) if row else {}
     finally:
         conn.close()
 
 
-def upsert_patient(data: dict) -> str:
+def upsert_patient(data: dict, doctor_id=None) -> str:
     conn = get_conn()
     try:
         pid = data.get("patient_id", f"PATIENT_{int(datetime.utcnow().timestamp())}")
         conn.execute("""
-            INSERT INTO patients (patient_id, name, age, gender, bmi, comorbidities, notes, oa_grade, updated_at)
-            VALUES (:patient_id, :name, :age, :gender, :bmi, :comorbidities, :notes, :oa_grade, CURRENT_TIMESTAMP)
+            INSERT INTO patients (patient_id, doctor_id, name, age, gender, bmi, comorbidities, notes, oa_grade, updated_at)
+            VALUES (:patient_id, :doctor_id, :name, :age, :gender, :bmi, :comorbidities, :notes, :oa_grade, CURRENT_TIMESTAMP)
             ON CONFLICT(patient_id) DO UPDATE SET
                 name=excluded.name, age=excluded.age, gender=excluded.gender,
                 bmi=excluded.bmi, comorbidities=excluded.comorbidities,
@@ -346,6 +352,7 @@ def upsert_patient(data: dict) -> str:
                 updated_at=CURRENT_TIMESTAMP
         """, {
             "patient_id":    pid,
+            "doctor_id":     doctor_id,
             "name":          data.get("name", "Unknown"),
             "age":           data.get("age"),
             "gender":        data.get("gender", ""),
@@ -360,10 +367,10 @@ def upsert_patient(data: dict) -> str:
         conn.close()
 
 
-def delete_patient(patient_id: str) -> bool:
+def delete_patient(patient_id: str, doctor_id=None) -> bool:
     conn = get_conn()
     try:
-        conn.execute("DELETE FROM patients WHERE patient_id=?", (patient_id,))
+        conn.execute("DELETE FROM patients WHERE patient_id=? AND doctor_id=?", (patient_id, doctor_id) if doctor_id is not None else (patient_id,))
         conn.commit()
         return True
     finally:
