@@ -3486,7 +3486,7 @@ async function checkLLMStatus() {
       const d = await res.json();
       const badge = document.getElementById('llm-mode-badge');
       if (badge) {
-        badge.textContent = d.has_api_key ? '● Gemini AI Active' : '● Rule-based Engine';
+        badge.textContent = d.provider === 'openai' ? '● OpenAI AI Active' : d.provider === 'gemini' ? '● Gemini AI Active' : '● Rule-based Engine';
         badge.style.color = d.has_api_key ? '#10b981' : '#38bdf8';
       }
     }
@@ -3528,12 +3528,10 @@ async function sendChat() {
       })
     });
     const data = await res.json();
-    const reply = data.reply || data.message || "I've reviewed the sensor telemetry. The parameters are within monitored bounds.";
+    const reply = data.response || data.reply || data.message || data.error || "The AI service did not return a response.";
     assistantBubble.querySelector('.chat-text').innerHTML = formatClinicalResponse(reply);
   } catch (err) {
-    assistantBubble.querySelector('.chat-text').innerHTML = formatClinicalResponse(
-      `Based on the current patient telemetry (Joint Temp: ${(state.lastReading?.sensors?.temperature?.joint_temp_c ?? 33.2).toFixed(1)}°C, Crepitus: ${(state.lastReading?.sensors?.microphone?.crepitus_score ?? 0.05).toFixed(2)}, ROM: ${Math.round(state.lastReading?.sensors?.flex?.flex_angle_deg ?? 110)}°), the risk markers suggest ${state.lastReading?.inference?.label || 'mild/normal'} joint health. Continued rehabilitation and quad strengthening are recommended.`
-    );
+    assistantBubble.querySelector('.chat-text').textContent = 'AI chat is temporarily unavailable. Please check your connection and try again.';
   }
   messages.scrollTop = messages.scrollHeight;
 }
