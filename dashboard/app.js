@@ -3935,6 +3935,7 @@ async function checkAdminTrainingStatus() {
     if (trainingPanel) trainingPanel.style.display = data.authenticated ? 'block' : 'none';
     if (!data.configured && message) message.textContent = 'Admin access is not configured. Set ADMIN_USERNAME, ADMIN_PASSWORD_HASH and FLASK_SECRET_KEY in the server environment.';
     if (data.authenticated) loadGaitDatasetSummary();
+    else document.getElementById('portal-summary').open = false;
   } catch (err) {
     if (message) message.textContent = 'Unable to contact the admin service.';
   }
@@ -4023,7 +4024,9 @@ function downloadGaitTemplate() {
 }
 
 // ── INIT ON LOAD ───────────────────────────────────────────────
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
+  initPWA();
+  if (!await window.doctorSession) return;
   let savedLanguage = 'en';
   try { savedLanguage = localStorage.getItem('jointsense_language') || 'en'; } catch (err) {}
   applyLanguage(savedLanguage);
@@ -4032,7 +4035,6 @@ window.addEventListener('DOMContentLoaded', () => {
   initThreeKnee();
   connectSocket();
   startClock();
-  initPWA();
   loadPatients();
   loadTrend(30);
   checkLLMStatus();

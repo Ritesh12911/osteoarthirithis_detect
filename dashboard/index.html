@@ -11,24 +11,27 @@
   <meta name="theme-color" content="#081028" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
 
+  <link rel="preload" href="knee-motion.webp" as="image">
+
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
 
   <!-- Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <!-- Socket.IO -->
-  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script defer src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
   <!-- Three.js & OrbitControls for 3D Knee Biomechanics -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="premium.css" />
+  <link rel="stylesheet" href="doctor-auth.css" />
 </head>
-<body>
+<body class="portal-locked">
 
   <!-- Atmospheric Dark Navy Canvas -->
   <div class="haikei-backdrop">
@@ -927,6 +930,10 @@
           <div><h2 class="panel-title" data-i18n="gait_lab">Gait dataset laboratory</h2><p style="font-size:12px;color:var(--text-secondary)">Signed in as administrator</p></div>
           <button class="btn" type="button" onclick="adminLogout()" data-i18n="logout">Log out</button>
         </div>
+        <details id="portal-summary">
+          <summary>Doctor portal feedback</summary>
+          <div id="portal-summary-content" role="status"></div>
+        </details>
         <div id="gait-dataset-summary" style="padding:12px;border:1px solid var(--glass-border);border-radius:12px;margin:14px 0">Loading dataset summary…</div>
         <h3 style="margin:16px 0 8px">1. Import walking-trial CSV</h3>
         <p style="font-size:12px;color:var(--text-secondary);line-height:1.6">Each row is one participant-level walking trial summary. Use a pseudonymous participant_id, not a name or phone number. Every row must have documented consent and a clinician-verified label.</p>
@@ -1033,19 +1040,171 @@
     </div>
   </div>
 
-  
-<button id="doctor-logout" type="button" onclick="doctorLogout()" style="display:none;position:fixed;right:14px;top:12px;z-index:100000;padding:9px 14px">Doctor logout</button>
-<div id="doctor-auth-gate" style="position:fixed;inset:0;z-index:99999;background:#080d1b;display:flex;align-items:center;justify-content:center;padding:20px">
-<div style="width:min(460px,100%);background:#111b30;border:1px solid #334155;border-radius:18px;padding:24px;color:#fff">
-<h2>JointSense · Doctor Portal</h2><p>Register with your professional email or sign in.</p>
-<div style="display:flex;gap:10px"><button type="button" onclick="doctorAuthTab('login')">Login</button><button type="button" onclick="doctorAuthTab('register')">Register</button></div>
-<form id="doctor-login-form" onsubmit="doctorLogin(event)" style="display:grid;gap:10px;margin-top:16px"><input id="doctor-email" type="email" placeholder="Professional email" required><input id="doctor-password" type="password" placeholder="Password" required><button type="submit">Sign in</button>
-<button type="submit" id="doctor-resend">Resend verification email</button></form>
-<form id="doctor-register-form" onsubmit="doctorRegister(event)" style="display:none;gap:10px;margin-top:16px"><input id="doctor-name" placeholder="Full name" required><input id="doctor-new-email" type="email" placeholder="Professional email" required><input id="doctor-new-password" type="password" minlength="12" placeholder="Password (12+ characters)" required><input id="doctor-clinic" placeholder="Hospital / Clinic"><input id="doctor-reg-number" placeholder="Medical registration number"><button type="submit">Register and verify email</button></form>
-<p id="doctor-auth-message" role="status"></p><small>Email verification is required before access.</small>
-</div></div>
-<script src="doctor-auth.js"></script>
+  <!-- Doctor portal -->
+  <main id="doctor-auth-gate" lang="en">
+    <svg class="portal-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="p-mail" viewBox="0 0 24 24"><rect x="2.75" y="4.75" width="18.5" height="14.5" rx="3"/><path d="m3.5 6.5 7 5.4q1.5 1 3 0l7-5.4"/></symbol>
+      <symbol id="p-lock" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3"/><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M12 14.5v2"/></symbol>
+      <symbol id="p-person" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4.25"/><path d="M4 21v-1.5c0-3 2.65-5 6-5h4c3.35 0 6 2 6 5V21"/></symbol>
+      <symbol id="p-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="p-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18M9.5 5.3q1.2-.3 2.5-.3c6.5 0 10 7 10 7a18 18 0 0 1-2.6 3.4M6 6.8C3.2 8.8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 5-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+      <symbol id="p-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="p-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="p-chat" viewBox="0 0 24 24"><path d="M5 18a8 8 0 0 1-2.5-6C2.5 6.9 6.5 3 12 3s9.5 3.9 9.5 9-4 9-9.5 9a11 11 0 0 1-4.2-.8L3 21.5Z"/><path d="M8 10h8m-8 4h5"/></symbol>
+      <symbol id="p-scope" viewBox="0 0 24 24"><path d="M5.5 3H3v5a5.5 5.5 0 0 0 11 0V3h-2.5M8.5 14v1.5a5.5 5.5 0 0 0 11 0v-3"/><circle cx="19.5" cy="10" r="2.3"/></symbol>
+      <symbol id="p-shield" viewBox="0 0 24 24"><path d="M12 2.5 20 6v6c0 4.5-4.3 8-8 9.5C8.3 20 4 16.5 4 12V6Z"/><path d="m8.6 12 2.1 2.1 4.7-4.7"/></symbol>
+    </svg>
 
-<script src="app.js"></script>
+    <aside class="portal-visual" aria-label="JointSense">
+      <div class="portal-brand">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <rect width="48" height="48" rx="14" fill="#92f1df"/>
+          <path d="M11 25a10 10 0 0 0 18.5 5.2M31 10v8" fill="none" stroke="#05313a" stroke-width="5.5" stroke-linecap="round"/>
+          <circle cx="29" cy="24" r="3.25" fill="#087870"/>
+          <path d="M35 20q2.4 4 0 8m4-11q4 7 0 14" fill="none" stroke="#087870" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span>Joint<span>Sense</span></span>
+      </div>
+      <div class="portal-caption">
+        <div class="portal-device">
+          <svg viewBox="0 0 42 24" aria-hidden="true"><path d="M1 13h9l4-8 6 16 6-19 5 11h10"/></svg>
+          OsteoBelt v4.1
+        </div>
+        <h2>Knee health <em>in motion.</em></h2>
+        <p>Review gait, track joint movement and follow your patients’ progress over time.</p>
+      </div>
+    </aside>
+
+    <section class="portal-panel" aria-labelledby="portal-heading">
+      <div class="portal-tools">
+        <button type="button" class="portal-feedback" id="feedback-open" aria-haspopup="dialog">
+          <svg aria-hidden="true"><use href="#p-chat"/></svg>Feedback
+        </button>
+      </div>
+      <div class="portal-content">
+        <div class="portal-overline"><svg aria-hidden="true"><use href="#p-scope"/></svg>Doctor portal</div>
+        <h1 id="portal-heading" tabindex="-1">Welcome back</h1>
+        <p id="portal-description">Sign in to your JointSense workspace.</p>
+
+        <form id="doctor-login-form" method="post" novalidate>
+          <div class="portal-field">
+            <label for="doctor-email">Email address</label>
+            <div class="portal-input">
+              <svg aria-hidden="true"><use href="#p-mail"/></svg>
+              <input id="doctor-email" name="email" type="email" placeholder="you@hospital.com" autocomplete="username" maxlength="254" required>
+            </div>
+          </div>
+          <div class="portal-field">
+            <label for="doctor-password">Password</label>
+            <div class="portal-input">
+              <svg aria-hidden="true"><use href="#p-lock"/></svg>
+              <input id="doctor-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+              <button type="button" class="portal-eye" aria-label="Show password" aria-controls="doctor-password"><svg aria-hidden="true"><use href="#p-eye"/></svg></button>
+            </div>
+          </div>
+          <div class="portal-options">
+            <label><input id="remember-email" type="checkbox">Remember email</label>
+            <button type="button" id="doctor-resend" class="portal-link" aria-label="Resend verification email">Resend verification</button>
+          </div>
+          <button type="submit" id="doctor-sign-in" class="portal-primary">
+            <span>Sign in</span><svg aria-hidden="true"><use href="#p-arrow"/></svg>
+          </button>
+        </form>
+
+        <form id="doctor-register-form" method="post" hidden novalidate>
+          <div class="portal-field">
+            <label for="doctor-name">Full name</label>
+            <div class="portal-input">
+              <svg aria-hidden="true"><use href="#p-person"/></svg>
+              <input id="doctor-name" name="full_name" placeholder="Your full name" autocomplete="name" maxlength="120" required>
+            </div>
+          </div>
+          <div class="portal-field">
+            <label for="doctor-new-email">Professional email</label>
+            <div class="portal-input">
+              <svg aria-hidden="true"><use href="#p-mail"/></svg>
+              <input id="doctor-new-email" name="email" type="email" placeholder="you@hospital.com" autocomplete="email" maxlength="254" required>
+            </div>
+          </div>
+          <div class="portal-field">
+            <label for="doctor-new-password">Password</label>
+            <div class="portal-input">
+              <svg aria-hidden="true"><use href="#p-lock"/></svg>
+              <input id="doctor-new-password" name="password" type="password" placeholder="At least 12 characters" autocomplete="new-password" minlength="12" required>
+              <button type="button" class="portal-eye" aria-label="Show password" aria-controls="doctor-new-password"><svg aria-hidden="true"><use href="#p-eye"/></svg></button>
+            </div>
+          </div>
+          <div class="portal-pair">
+            <div class="portal-field">
+              <label for="doctor-clinic">Hospital or clinic</label>
+              <div class="portal-input"><input id="doctor-clinic" name="clinic" autocomplete="organization" maxlength="160" placeholder="Optional"></div>
+            </div>
+            <div class="portal-field">
+              <label for="doctor-reg-number">Registration number</label>
+              <div class="portal-input"><input id="doctor-reg-number" name="registration_number" maxlength="80" placeholder="Optional"></div>
+            </div>
+          </div>
+          <button type="submit" class="portal-primary">
+            <span>Register and verify email</span><svg aria-hidden="true"><use href="#p-arrow"/></svg>
+          </button>
+        </form>
+
+        <p id="doctor-auth-message" role="status" aria-live="polite" aria-atomic="true"></p>
+        <div class="portal-switch">
+          <span id="portal-switch-copy">New to JointSense?</span>
+          <button class="portal-link" type="button" id="portal-switch">Create an account</button>
+        </div>
+      </div>
+      <p class="portal-foot"><svg aria-hidden="true"><use href="#p-shield"/></svg>Verified email required for access</p>
+    </section>
+
+    <dialog id="feedback-dialog" aria-labelledby="feedback-title">
+      <button type="button" class="portal-close" id="feedback-close" aria-label="Close feedback"><svg aria-hidden="true"><use href="#p-close"/></svg></button>
+      <h2 id="feedback-title">Share feedback</h2>
+      <form id="portal-rating">
+        <fieldset>
+          <legend>How was your experience?</legend>
+          <div id="rating-options">
+            <label>
+              <input name="rating" type="radio" value="1" required>
+              <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.25"/><path d="M8.5 9v1m7-1v1M7 18q5-8 10 0"/></svg>Poor</span>
+            </label>
+            <label>
+              <input name="rating" type="radio" value="2" required>
+              <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.25"/><path d="M8.5 9v1m7-1v1M8 17q4-4 8 0"/></svg>Fair</span>
+            </label>
+            <label>
+              <input name="rating" type="radio" value="3" required>
+              <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.25"/><path d="M8.5 9v1m7-1v1M8 16h8"/></svg>Okay</span>
+            </label>
+            <label>
+              <input name="rating" type="radio" value="4" required>
+              <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.25"/><path d="M8.5 9v1m7-1v1M8 15q4 4 8 0"/></svg>Good</span>
+            </label>
+            <label>
+              <input name="rating" type="radio" value="5" required>
+              <span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.25"/><path d="M8.5 9v1m7-1v1M7 14h10a5 4.5 0 0 1-10 0Z"/></svg>Great</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>What are you rating?</legend>
+          <div class="feedback-topics">
+            <label><input name="topic" type="radio" value="login" required><span>Sign in</span></label>
+            <label><input name="topic" type="radio" value="register"><span>Registration</span></label>
+            <label><input name="topic" type="radio" value="email"><span>Verification email</span></label>
+            <label><input name="topic" type="radio" value="design"><span>Page design</span></label>
+          </div>
+        </fieldset>
+        <p class="feedback-note">Only your rating and topic are recorded.</p>
+        <button type="submit" class="portal-primary" disabled><span>Send feedback</span><svg aria-hidden="true"><use href="#p-arrow"/></svg></button>
+      </form>
+      <p id="feedback-message" role="status" aria-live="polite"></p>
+      <button id="feedback-done" type="button" class="portal-primary" hidden>Done</button>
+    </dialog>
+  </main>
+  <button id="doctor-logout" type="button" hidden>Sign out</button>
+  <script src="doctor-auth.js"></script>
+  <script defer src="app.js"></script>
 </body>
 </html>

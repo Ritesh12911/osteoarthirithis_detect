@@ -7,7 +7,7 @@
    - Push notification support for high-risk alerts
    ============================================================ */
 
-const CACHE_NAME    = 'oadetect-v3.1.1';
+const CACHE_NAME    = 'oadetect-v3.2.0';
 const API_CACHE     = 'oadetect-api-v1';
 
 const STATIC_ASSETS = [
@@ -17,6 +17,8 @@ const STATIC_ASSETS = [
   '/premium.css',
   '/app.js',
   '/doctor-auth.js',
+  '/doctor-auth.css',
+  '/knee-motion.webp',
   '/manifest.json',
   '/icon-192.png',
   'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap',
@@ -60,7 +62,7 @@ self.addEventListener('fetch', event => {
 
   // Never store verification links or replay a cached sign-in state.
   if (event.request.method !== 'GET' || url.pathname.startsWith('/api/auth/') ||
-      url.pathname === '/api/health') {
+      url.pathname === '/api/admin/portal-feedback' || url.pathname === '/api/health') {
     return;
   }
 

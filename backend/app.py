@@ -90,7 +90,7 @@ import hashlib, secrets, re
 from contextlib import closing
 from werkzeug.security import generate_password_hash
 
-AUTH_PUBLIC = {"/api/health", "/api/auth/register", "/api/auth/resend", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/reference", "/api/model_info", "/api/ml/model-info", "/api/llm/status"}
+AUTH_PUBLIC = {"/api/health", "/api/portal-feedback", "/api/auth/register", "/api/auth/resend", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/reference", "/api/model_info", "/api/ml/model-info", "/api/llm/status"}
 
 def doctor_id():
     return session.get("doctor_id")
@@ -278,6 +278,40 @@ def admin_login():
 def admin_logout():
     session.clear()
     return jsonify({"status": "ok", "authenticated": False})
+
+@app.route("/api/portal-feedback", methods=["POST"])
+def portal_feedback():
+    # Only fixed choices are accepted on the signed-out page.
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {"rating", "topic"}:
+        return jsonify(error="Choose a rating and a topic."), 400
+    rating, topic = body["rating"], body["topic"]
+    if type(rating) is not int or not 1 <= rating <= 5 or topic not in ("login", "register", "email", "design"):
+        return jsonify(error="Choose a rating from 1 to 5 and a listed topic."), 400
+
+    now = time.time()
+    if now - session.get("portal_feedback_at", 0) < 60:
+        return jsonify(error="Please wait a minute before rating again."), 429
+    with closing(db.get_conn()) as conn, conn:
+        conn.execute("""
+            INSERT INTO portal_feedback (topic, rating) VALUES (?, ?)
+            ON CONFLICT(topic, rating) DO UPDATE SET votes = votes + 1
+        """, (topic, rating))
+    session["portal_feedback_at"] = now
+    return jsonify(status="ok"), 201
+
+
+@app.route("/api/admin/portal-feedback", methods=["GET"])
+@admin_required
+def portal_feedback_summary():
+    with closing(db.get_conn()) as conn:
+        rows = conn.execute("""
+            SELECT topic, SUM(votes) AS total,
+                   ROUND(1.0 * SUM(votes * rating) / SUM(votes), 1) AS average
+            FROM portal_feedback GROUP BY topic ORDER BY topic
+        """).fetchall()
+    return jsonify(ratings=[dict(row) for row in rows])
+
 
 @app.route("/api/admin/gait/summary", methods=["GET"])
 @admin_required

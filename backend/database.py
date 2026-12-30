@@ -31,6 +31,14 @@ if DB_PATH != LEGACY_DB_PATH and os.path.exists(LEGACY_DB_PATH) and not os.path.
     shutil.copy2(LEGACY_DB_PATH, DB_PATH)
 
 SCHEMA = """
+-- Keep only counts for the five rating levels per portal topic.
+CREATE TABLE IF NOT EXISTS portal_feedback (
+    topic    TEXT NOT NULL CHECK(topic IN ('login','register','email','design')),
+    rating   INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+    votes    INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (topic, rating)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     patient_id      TEXT    NOT NULL,
