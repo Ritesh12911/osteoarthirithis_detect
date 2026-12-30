@@ -17,6 +17,24 @@ import os
 import json
 import re
 
+try:
+    from openai import OpenAI
+    OPENAI_AVAILABLE = True
+except ImportError:
+    OpenAI = None
+    OPENAI_AVAILABLE = False
+
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4.1-mini")
+_openai_client = None
+
+
+def _get_openai_client():
+    global _openai_client
+    if _openai_client is None and OPENAI_AVAILABLE and OPENAI_API_KEY:
+        _openai_client = OpenAI(api_key=OPENAI_API_KEY)
+    return _openai_client
+
 # ── Try to import Google Generative AI ────────────────────────────────────────
 try:
     import google.generativeai as genai
@@ -40,19 +58,12 @@ def _get_model():
     return _model
 
 
-_SYSTEM_PROMPT = """You are an expert AI clinical assistant specialised in knee Osteoarthritis (OA) 
-analysis for an IoT-based early detection system (MDoNER, North Eastern India). 
-You interpret real-time sensor data from an ESP32-S3 wearable device equipped with:
-- INMP441 microphone (crepitus/joint sounds)
-- MLX90614 IR temperature sensor
-- MPU6050 6-axis IMU (gait & motion)
-- Flex sensor (range of motion)
-
-When given patient data, provide clinically accurate, evidence-based, compassionate responses.
-Always emphasize that this is a screening tool, not a diagnostic replacement for orthopedic specialists.
-Format your responses clearly with sections. Use simple language the patient can understand.
-For diet and exercise recommendations, be specific and practical for Indian/Northeast Indian context.
-Never provide definitive diagnoses. Always recommend professional consultation for HIGH/CRITICAL risk scores."""
+_SYSTEM_PROMPT = """You are JointSense AI, a careful health-information assistant focused on knee osteoarthritis, gait, mobility, and the JointSense wearable screening system.
+Explain sensor measurements in plain language and distinguish measured facts from uncertainty. JointSense is an experimental screening aid, not a validated diagnostic device; never diagnose, assign a disease grade, or claim that a sensor pattern proves arthritis.
+Do not invent missing measurements, clinical history, reference ranges, or model accuracy. If data is absent, say it is unavailable. Do not recommend starting, stopping, or changing medication. Offer only general, low-risk education about activity and self-care, and advise clinician/physiotherapist review before starting exercises, especially with pain or mobility limitations.
+Recommend urgent medical care for red-flag symptoms such as a hot swollen joint with fever, sudden inability to bear weight, major injury, chest pain, or severe shortness of breath.
+Protect privacy: the supplied context is de-identified and should not be used to infer identity. Do not ask for names, phone numbers, addresses, or government IDs.
+Reply in the same language as the user's latest message (including English, Hindi, or Bengali). Use clear headings and concise, compassionate language."""
 
 
 # ─── CHAT ─────────────────────────────────────────────────────────────────────
@@ -65,15 +76,35 @@ def chat(patient_id: str, user_message: str, patient_context: dict) -> str:
     context_str = _format_context(patient_id, patient_context)
     full_prompt = f"{context_str}\n\nQuestion: {user_message}"
 
+    # Prefer OpenAI when configured; keep Gemini as a backwards-compatible fallback.
+    openai_client = _get_openai_client()
+    if openai_client:
+        try:
+            response = openai_client.responses.create(
+                model=OPENAI_MODEL,
+                instructions=_SYSTEM_PROMPT,
+                input=full_prompt,
+                store=False,
+            )
+            answer = (getattr(response, "output_text", "") or "").strip()
+            if answer:
+                return answer
+            raise RuntimeError("OpenAI returned an empty response")
+        except Exception as e:
+            print(f"[LLM] OpenAI request failed: {type(e).__name__}: {e}")
+            # Do not silently disguise API failures as successful AI responses.
+            if not (GEMINI_AVAILABLE and GEMINI_API_KEY):
+                return "The AI service is temporarily unavailable. Please try again shortly. Your screening data has not been changed."
+
     model = _get_model()
     if model:
         try:
-            response = model.generate_content(full_prompt)
+            response = model.generate_content(f"{_SYSTEM_PROMPT}\\n\\n{full_prompt}")
             return response.text
         except Exception as e:
             print(f"[LLM] Gemini error: {e} — falling back to rule-based")
 
-    # Rule-based fallback
+    # Rule-based fallback (clearly identified by the API status endpoint).
     return _rule_based_chat(user_message, patient_context)
 
 
@@ -86,8 +117,7 @@ def _format_context(patient_id: str, ctx: dict) -> str:
 
     lines = [
         f"=== PATIENT CONTEXT ===",
-        f"Patient ID: {patient_id}",
-        f"Name: {patient.get('name', 'Unknown')}  Age: {patient.get('age', '?')}  Gender: {patient.get('gender', '?')}",
+        f"Age: {patient.get('age', '?')}  Gender: {patient.get('gender', '?')}",
         f"BMI: {patient.get('bmi', '?')}  OA Grade (KL): {patient.get('oa_grade', 'Unknown')}",
         f"Comorbidities: {patient.get('comorbidities', 'None')}",
         f"",
@@ -508,8 +538,19 @@ def get_clinical_summary(patient_id: str, patient_data: dict, latest_reading: di
 
 
 def is_available() -> dict:
+    openai_ready = OPENAI_AVAILABLE and bool(OPENAI_API_KEY)
+    gemini_ready = GEMINI_AVAILABLE and bool(GEMINI_API_KEY)
+    if openai_ready:
+        provider, mode, model = "openai", "openai", OPENAI_MODEL
+    elif gemini_ready:
+        provider, mode, model = "gemini", "gemini", "gemini-1.5-flash"
+    else:
+        provider, mode, model = "offline", "rule-based", "offline-rule-engine"
     return {
-        "gemini_available": GEMINI_AVAILABLE and bool(GEMINI_API_KEY),
-        "mode": "gemini" if (GEMINI_AVAILABLE and GEMINI_API_KEY) else "rule-based",
-        "model": "gemini-1.5-flash" if (GEMINI_AVAILABLE and GEMINI_API_KEY) else "offline-rule-engine",
+        "has_api_key": bool(openai_ready or gemini_ready),
+        "openai_available": bool(openai_ready),
+        "gemini_available": bool(gemini_ready),
+        "provider": provider,
+        "mode": mode,
+        "model": model,
     }
