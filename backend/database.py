@@ -350,6 +350,7 @@ def upsert_patient(data: dict, doctor_id=None) -> str:
                 bmi=excluded.bmi, comorbidities=excluded.comorbidities,
                 notes=excluded.notes, oa_grade=excluded.oa_grade,
                 updated_at=CURRENT_TIMESTAMP
+            WHERE patients.doctor_id=excluded.doctor_id
         """, {
             "patient_id":    pid,
             "doctor_id":     doctor_id,
