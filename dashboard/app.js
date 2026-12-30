@@ -4227,7 +4227,10 @@ function _applyUserProfile(user) {
   if (nameEl) nameEl.textContent = user.is_guest ? 'Guest' : (user.name || 'Profile');
   if (greetingEl) {
     const first = user.is_guest ? 'Clinician' : ((user.name || 'Clinician').trim().split(/\s+/)[0] || 'Clinician');
-    greetingEl.textContent = `Welcome back, ${first}`;
+    let lang = 'en';
+    try { lang = localStorage.getItem('jointsense_language') || 'en'; } catch (err) {}
+    const prefix = lang === 'hi' ? 'वापसी पर स्वागत है' : lang === 'bn' ? 'ফিরে আসার জন্য স্বাগতম' : 'Welcome back';
+    greetingEl.textContent = `${prefix}, ${first}`;
   }
   if (avatarEl) {
     const icon = user.is_guest ? '👤' : (user.gender === 'Female' ? '👩' : '👨');
