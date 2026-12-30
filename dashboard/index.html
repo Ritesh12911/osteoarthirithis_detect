@@ -1033,6 +1033,17 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  
+<div id="doctor-auth-gate" style="position:fixed;inset:0;z-index:99999;background:#080d1b;display:flex;align-items:center;justify-content:center;padding:20px">
+<div style="width:min(460px,100%);background:#111b30;border:1px solid #334155;border-radius:18px;padding:24px;color:#fff">
+<h2>JointSense · Doctor Portal</h2><p>Register with your professional email or sign in.</p>
+<div style="display:flex;gap:10px"><button type="button" onclick="doctorAuthTab('login')">Login</button><button type="button" onclick="doctorAuthTab('register')">Register</button></div>
+<form id="doctor-login-form" onsubmit="doctorLogin(event)" style="display:grid;gap:10px;margin-top:16px"><input id="doctor-email" type="email" placeholder="Professional email" required><input id="doctor-password" type="password" placeholder="Password" required><button type="submit">Sign in</button></form>
+<form id="doctor-register-form" onsubmit="doctorRegister(event)" style="display:none;gap:10px;margin-top:16px"><input id="doctor-name" placeholder="Full name" required><input id="doctor-new-email" type="email" placeholder="Professional email" required><input id="doctor-new-password" type="password" minlength="12" placeholder="Password (12+ characters)" required><input id="doctor-clinic" placeholder="Hospital / Clinic"><input id="doctor-reg-number" placeholder="Medical registration number"><button type="submit">Register and verify email</button></form>
+<p id="doctor-auth-message" role="status"></p><small>Email verification is required before access.</small>
+</div></div>
+<script src="doctor-auth.js"></script>
+
+<script src="app.js"></script>
 </body>
 </html>
