@@ -84,6 +84,94 @@ socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
 DASHBOARD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dashboard")
 
+
+# Doctor accounts use verified email and per-doctor patient ownership.
+import hashlib, secrets, smtplib
+from email.message import EmailMessage
+from werkzeug.security import generate_password_hash
+
+AUTH_PUBLIC = {"/api/health", "/api/auth/register", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/reference", "/api/model_info", "/api/ml/model-info", "/api/llm/status"}
+
+def doctor_id():
+    return session.get("doctor_id")
+
+def owns_patient(pid):
+    return bool(pid and pid != "ALL" and db.get_patient(str(pid), doctor_id=doctor_id()))
+
+@app.before_request
+def doctor_workspace_guard():
+    if not request.path.startswith("/api/") or request.path in AUTH_PUBLIC or request.path.startswith("/api/admin/"):
+        return None
+    if not doctor_id():
+        return jsonify({"error":"Verified doctor login required."}),401
+    body=request.get_json(silent=True) or {}
+    pid=request.args.get("patient_id") or body.get("patient_id")
+    if pid and pid != "ALL" and not owns_patient(pid):
+        return jsonify({"error":"Patient not found in your workspace."}),404
+    if request.path.startswith("/api/patients/"):
+        if not owns_patient(request.path.rsplit("/",1)[-1]):
+            return jsonify({"error":"Patient not found in your workspace."}),404
+    return None
+
+@app.route("/api/auth/register",methods=["POST"])
+def auth_register():
+    b=request.get_json(silent=True) or {}
+    name=str(b.get("full_name","")).strip(); email=str(b.get("email","")).strip().lower(); password=str(b.get("password",""))
+    if not name or len(name)>120 or "@" not in email or len(email)>254 or len(password)<12:
+        return jsonify({"error":"Enter a valid name/email and a password of at least 12 characters."}),400
+    host=os.getenv("SMTP_HOST"); user=os.getenv("SMTP_USERNAME"); secret=os.getenv("SMTP_PASSWORD"); sender=os.getenv("SMTP_FROM",user or "")
+    if not all((host,user,secret,sender,os.getenv("APP_BASE_URL"))):
+        return jsonify({"error":"Email verification is not configured by the platform administrator."}),503
+    token=secrets.token_urlsafe(32); digest=hashlib.sha256(token.encode()).hexdigest()
+    conn=db.get_conn()
+    try:
+        conn.execute("INSERT INTO doctors(full_name,email,password_hash,clinic,registration_number,verification_token_hash,verification_expires_at) VALUES(?,?,?,?,?,?,datetime('now','+30 minutes'))",(name,email,generate_password_hash(password),str(b.get("clinic",""))[:160],str(b.get("registration_number",""))[:80],digest))
+        conn.commit()
+    except Exception:
+        conn.close(); return jsonify({"error":"This email may already be registered."}),409
+    conn.close()
+    msg=EmailMessage(); msg["Subject"]="Verify your JointSense doctor account"; msg["From"]=sender; msg["To"]=email
+    msg.set_content("Verify your account within 30 minutes: "+os.getenv("APP_BASE_URL").rstrip("/")+"/api/auth/verify?token="+token)
+    try:
+        with smtplib.SMTP(host,int(os.getenv("SMTP_PORT","587")),timeout=15) as smtp:
+            smtp.starttls(); smtp.login(user,secret); smtp.send_message(msg)
+    except Exception:
+        app.logger.exception("Verification email delivery failed")
+        conn=db.get_conn(); conn.execute("DELETE FROM doctors WHERE email=? AND email_verified=0",(email,)); conn.commit(); conn.close()
+        return jsonify({"error":"Verification email could not be sent. Try again later."}),503
+    return jsonify({"status":"pending_verification","message":"Check your email and verify your account before signing in."}),201
+
+@app.route("/api/auth/verify")
+def auth_verify():
+    token=request.args.get("token","")
+    digest=hashlib.sha256(token.encode()).hexdigest()
+    conn=db.get_conn(); cur=conn.execute("UPDATE doctors SET email_verified=1,verification_token_hash=NULL,verification_expires_at=NULL WHERE verification_token_hash=? AND email_verified=0 AND verification_expires_at>datetime('now')",(digest,)); conn.commit(); ok=cur.rowcount==1; conn.close()
+    return ("Email verified. You can now sign in.",200) if ok else ("Verification link invalid or expired.",400)
+
+@app.route("/api/auth/login",methods=["POST"])
+def auth_login():
+    b=request.get_json(silent=True) or {}; email=str(b.get("email","")).strip().lower(); password=str(b.get("password",""))
+    conn=db.get_conn(); row=conn.execute("SELECT * FROM doctors WHERE email=? AND is_active=1",(email,)).fetchone()
+    if not row or not check_password_hash(row["password_hash"],password):
+        conn.close(); return jsonify({"error":"Invalid email or password."}),401
+    if not row["email_verified"]:
+        conn.close(); return jsonify({"error":"Please verify your email before signing in."}),403
+    conn.execute("UPDATE doctors SET last_login=CURRENT_TIMESTAMP WHERE id=?",(row["id"],)); conn.commit(); conn.close()
+    session.clear(); session["doctor_id"]=row["id"]; session["doctor_name"]=row["full_name"]; session.permanent=True
+    return jsonify({"status":"ok","doctor":{"id":row["id"],"full_name":row["full_name"],"email":row["email"]}})
+
+@app.route("/api/auth/logout",methods=["POST"])
+def auth_logout():
+    session.clear(); return jsonify({"status":"ok"})
+
+@app.route("/api/auth/me")
+def auth_me():
+    did=doctor_id()
+    if not did:return jsonify({"authenticated":False}),401
+    conn=db.get_conn(); row=conn.execute("SELECT id,full_name,email,clinic FROM doctors WHERE id=? AND is_active=1",(did,)).fetchone(); conn.close()
+    return jsonify({"authenticated":bool(row),"doctor":dict(row) if row else None}) if row else (jsonify({"authenticated":False}),401)
+
+
 # ─── LIVE BUFFER ──────────────────────────────────────────────────────────────
 _live_buffer = {}   # patient_id → list of recent readings
 _subscribers  = {}  # socket_id → patient_id
@@ -263,7 +351,7 @@ def complete_screening():
             return jsonify({"error": "No sensor samples provided for screening"}), 400
 
         # Retrieve registered patient metadata if available
-        patient_record = db.get_patient(patient_id) or {
+        patient_record = db.get_patient(patient_id, doctor_id=doctor_id()) or {
             "patient_id": patient_id,
             "name": patient_id,
             "age": 55,
@@ -453,7 +541,7 @@ def get_ml_plot(filename):
 @app.route("/api/patients", methods=["GET", "POST"])
 def patients():
     if request.method == "GET":
-        patients_list = db.get_all_patients()
+        patients_list = db.get_all_patients(doctor_id=doctor_id())
         # Enrich with latest risk score from sessions
         for p in patients_list:
             hist = db.get_history(limit=1, patient_id=p["patient_id"])
@@ -469,14 +557,15 @@ def patients():
 
     elif request.method == "POST":
         data = request.get_json(force=True) or {}
-        pid  = db.upsert_patient(data)
+        data.pop('doctor_id',None)
+        pid  = db.upsert_patient(data, doctor_id=doctor_id())
         return jsonify({"status": "ok", "patient_id": pid, "message": "Patient saved"})
 
 
 @app.route("/api/patients/<patient_id>", methods=["GET", "PUT", "DELETE"])
 def patient_detail(patient_id):
     if request.method == "GET":
-        p = db.get_patient(patient_id)
+        p = db.get_patient(patient_id, doctor_id=doctor_id())
         if not p:
             return jsonify({"error": "Patient not found"}), 404
         hist = db.get_history(limit=5, patient_id=patient_id)
@@ -486,11 +575,11 @@ def patient_detail(patient_id):
     elif request.method == "PUT":
         data = request.get_json(force=True) or {}
         data["patient_id"] = patient_id
-        db.upsert_patient(data)
+        db.upsert_patient(data, doctor_id=doctor_id())
         return jsonify({"status": "ok", "message": "Patient updated"})
 
     elif request.method == "DELETE":
-        db.delete_patient(patient_id)
+        db.delete_patient(patient_id, doctor_id=doctor_id())
         return jsonify({"status": "ok", "message": f"Patient {patient_id} deleted"})
 
 
@@ -538,6 +627,10 @@ def get_trend():
 @app.route("/api/cohort")
 def get_cohort():
     data = db.get_cohort_stats()
+    owned_ids = {p['patient_id'] for p in db.get_all_patients(doctor_id=doctor_id())}
+    data['patients'] = [p for p in data.get('patients',[]) if p.get('patient_id') in owned_ids]
+    data['high_risk_patients'] = [p for p in data.get('high_risk_patients',[]) if p.get('patient_id') in owned_ids]
+    data['total_patients'] = len(data['patients']); data['high_risk_count'] = len(data['high_risk_patients'])
     return jsonify({"status": "ok", "data": data, **data})
 
 
@@ -772,7 +865,7 @@ def chat():
         return jsonify({"error": "Empty message"}), 400
 
     # Build patient context
-    patient        = db.get_patient(patient_id) or {}
+    patient        = db.get_patient(patient_id, doctor_id=doctor_id()) or {}
     latest_reading = (db.get_history(limit=1, patient_id=patient_id) or [{}])[0]
     trend_data     = db.get_trend_data(patient_id=patient_id, days=7)
 
