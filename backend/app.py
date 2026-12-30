@@ -106,7 +106,7 @@ def doctor_workspace_guard():
         return jsonify({"error":"Verified doctor login required."}),401
     body=request.get_json(silent=True) or {}
     pid=request.args.get("patient_id") or body.get("patient_id")
-    if request.path in ("/api/data", "/api/screening") and not pid:
+    if request.path in ("/api/data", "/api/screening", "/api/chat", "/api/chat/history", "/api/chat/clear", "/api/exercises", "/api/exercises/generate", "/api/diet", "/api/report/generate", "/api/compare", "/api/trend", "/api/report/download_latest") and not pid:
         return jsonify({"error":"A patient_id belonging to your workspace is required."}),400
     if pid and pid != "ALL" and not owns_patient(pid):
         return jsonify({"error":"Patient not found in your workspace."}),404
