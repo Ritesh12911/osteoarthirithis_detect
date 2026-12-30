@@ -23,7 +23,12 @@ from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.environ.get("JOINTSENSE_DATA_DIR", BASE_DIR)
+if not __package__:
+    import sys
+    sys.path.insert(0, os.path.dirname(BASE_DIR))
+from backend import storage
+
+DATA_DIR = storage.DATA_DIR or BASE_DIR
 DB_PATH = os.path.join(DATA_DIR, "gait_training.db")
 MODEL_PATH = os.path.join(DATA_DIR, "gait_candidate.pkl")
 FEATURES = [

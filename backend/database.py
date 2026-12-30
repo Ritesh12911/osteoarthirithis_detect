@@ -19,9 +19,13 @@ import os
 import shutil
 from datetime import datetime, timedelta
 
+if __package__:
+    from . import storage
+else:
+    import storage
+
 LEGACY_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oa_sessions.db")
-DATA_DIR = os.environ.get("JOINTSENSE_DATA_DIR") or os.path.dirname(os.path.abspath(__file__))
-os.makedirs(DATA_DIR, exist_ok=True)
+DATA_DIR = storage.DATA_DIR or os.path.dirname(LEGACY_DB_PATH)
 DB_PATH = os.path.join(DATA_DIR, "oa_sessions.db")
 if DB_PATH != LEGACY_DB_PATH and os.path.exists(LEGACY_DB_PATH) and not os.path.exists(DB_PATH):
     shutil.copy2(LEGACY_DB_PATH, DB_PATH)

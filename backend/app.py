@@ -64,13 +64,13 @@ from flask_cors import CORS
 from werkzeug.security import check_password_hash
 
 # ─── LOCAL IMPORTS ────────────────────────────────────────────────────────────
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import database as db
-import inference as inf
-import llm_service as llm
-import report_generator as rpt
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ml"))
-import gait_training
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from backend import database as db
+from backend import inference as inf
+from backend import llm_service as llm
+from backend import report_generator as rpt
+from backend import storage
+from ml import gait_training
 
 # ─── APP SETUP ────────────────────────────────────────────────────────────────
 app = Flask(__name__, static_folder=None)
@@ -278,6 +278,8 @@ def health_check():
         "status": "healthy",
         "service": "oa-detection-backend",
         "version": "2.1.0",
+        "revision": os.environ.get("RENDER_GIT_COMMIT", "")[:12] or None,
+        "storage": "configured" if storage.DATA_DIR else "local",
         "timestamp": datetime.now().isoformat()
     })
 

@@ -24,6 +24,8 @@ Thumbs.db
 # Database (regenerated automatically by database.py on startup)
 backend/oa_sessions.db*
 backend/*.db*
+ml/gait_training.db*
+ml/gait_candidate.pkl
 
 # Generated PDF reports
 backend/reports/*.pdf

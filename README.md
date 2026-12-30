@@ -66,7 +66,7 @@ Configure these environment variables on the backend host:
 - `ADMIN_USERNAME`: administrator login ID.
 - `ADMIN_PASSWORD_HASH`: Werkzeug password hash (never put a plaintext password in GitHub).
 - `COOKIE_SECURE=1`: keep secure session cookies enabled on HTTPS.
-- `JOINTSENSE_DATA_DIR`: writable persistent-disk directory for the gait dataset and candidate artifact. On Render, attach a persistent disk and point this variable to its mount path; the default application filesystem may be ephemeral.
+- `JOINTSENSE_DATA_DIR` sets the directory for doctor and patient records, sessions, gait data and the candidate model.
 
 Generate a password hash locally with:
 
@@ -75,6 +75,16 @@ python -c "from werkzeug.security import generate_password_hash; print(generate_
 ```
 
 Set the resulting hash as `ADMIN_PASSWORD_HASH` in the host's private environment settings. Do not commit the hash or password.
+
+### Storage on Render
+
+For durable storage, set `JOINTSENSE_DATA_DIR` to the exact, case-sensitive mount path of an [attached persistent disk](https://render.com/docs/disks), for example `/var/data`. Setting the variable alone does not attach a disk.
+
+For a disposable demo without a disk, leave the variable unset. JointSense uses the local `backend/` and `ml/` directories. **Render can discard local records on restart or redeploy.** Back up any required records before deploying.
+
+If permissions prevent creation of a missing directory, the server logs a warning and uses local storage. If `/VAR/DATA` fails and `/var/data` already exists, it tries that directory first. An existing inaccessible store causes startup to fail so records do not split across locations.
+
+Check `/api/health` after deploying. The `revision` field shows the Render commit prefix. A `storage` value of `configured` confirms the selected directory is in use. Verify the disk attachment in Render to confirm persistence.
 
 ### Gait CSV format
 
