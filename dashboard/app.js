@@ -15,6 +15,80 @@
 const SERVER_URL = window.location.origin || 'http://localhost:5000';
 const MAX_POINTS = 40;
 
+/* ── MULTILINGUAL UI: English, Hindi, Bengali ───────────────────── */
+const UI_TRANSLATIONS = {
+  en: {
+    nav_monitor:"Live Monitor",nav_patients:"Patients",nav_analytics:"Analytics",nav_spectrogram:"Spectrogram",nav_ai:"Messages & AI",nav_gait:"Admin Gait Training",
+    welcome:"Welcome back, Clinician",header_subtitle:"Measure Dual IMU knee kinematics (180° stand), crack acoustics & OA progression.",
+    export_data:"Export data ↓",create_screening:"Create screening",language:"Language",
+    gait_title:"Gait Learning & Model Training",gait_subtitle:"Restricted workspace for consented, de-identified and clinician-labelled walking trials.",
+    admin_signin:"Administrator sign in",admin_login:"Secure Admin Login",gait_lab:"Gait dataset laboratory",logout:"Log out",
+    import_csv:"Import CSV",download_template:"Download CSV template",train_candidate:"Train candidate model",
+    admin_description:"Only authorised administrators can import gait datasets or train candidate models.",
+    admin_user:"Admin user ID",admin_password:"Admin password",
+    patient_profile:"Patient profile",patient:"Patient",dashboard:"Dashboard",
+    calibration_reports:"Calibration & Reports",mark_stand:"Mark 180° Stand",clinical_pdf:"Generate Clinical PDF"
+  },
+  hi: {
+    nav_monitor:"लाइव मॉनिटर",nav_patients:"मरीज़",nav_analytics:"विश्लेषण",nav_spectrogram:"स्पेक्ट्रोग्राम",nav_ai:"संदेश और AI",nav_gait:"एडमिन चाल प्रशिक्षण",
+    welcome:"वापसी पर स्वागत है, चिकित्सक",header_subtitle:"ड्यूल IMU से घुटने की गति (180° स्थिति), जोड़ की आवाज़ और OA की प्रगति मापें।",
+    export_data:"डेटा निर्यात करें ↓",create_screening:"जाँच शुरू करें",language:"भाषा",
+    gait_title:"चलने के पैटर्न का अध्ययन और मॉडल प्रशिक्षण",gait_subtitle:"सहमति प्राप्त, पहचान हटाए गए और चिकित्सक द्वारा सत्यापित वॉकिंग ट्रायल का सुरक्षित कार्यक्षेत्र।",
+    admin_signin:"एडमिन लॉगिन",admin_login:"सुरक्षित एडमिन लॉगिन",gait_lab:"गेट डेटा प्रयोगशाला",logout:"लॉग आउट",
+    import_csv:"CSV आयात करें",download_template:"CSV टेम्पलेट डाउनलोड करें",train_candidate:"प्रायोगिक मॉडल प्रशिक्षित करें",
+    admin_description:"केवल अधिकृत एडमिन चाल संबंधी डेटा आयात या मॉडल प्रशिक्षण कर सकते हैं।",
+    admin_user:"एडमिन यूज़र ID",admin_password:"एडमिन पासवर्ड",
+    patient_profile:"मरीज़ प्रोफ़ाइल",patient:"मरीज़",dashboard:"डैशबोर्ड",
+    calibration_reports:"कैलिब्रेशन और रिपोर्ट",mark_stand:"180° सीधी स्थिति सेट करें",clinical_pdf:"क्लिनिकल PDF बनाएँ"
+  },
+  bn: {
+    nav_monitor:"লাইভ মনিটর",nav_patients:"রোগী",nav_analytics:"বিশ্লেষণ",nav_spectrogram:"স্পেকট্রোগ্রাম",nav_ai:"বার্তা ও AI",nav_gait:"অ্যাডমিন গেইট প্রশিক্ষণ",
+    welcome:"ফিরে আসার জন্য স্বাগতম, চিকিৎসক",header_subtitle:"ডুয়াল IMU দিয়ে হাঁটুর গতি (১৮০° অবস্থান), জয়েন্টের শব্দ ও OA অগ্রগতি পরিমাপ করুন।",
+    export_data:"ডেটা রপ্তানি ↓",create_screening:"স্ক্রিনিং তৈরি করুন",language:"ভাষা",
+    gait_title:"হাঁটার ধরন শেখা ও মডেল প্রশিক্ষণ",gait_subtitle:"সম্মতিপ্রাপ্ত, পরিচয়মুক্ত এবং চিকিৎসক-যাচাইকৃত হাঁটার পরীক্ষার জন্য সীমাবদ্ধ কর্মক্ষেত্র।",
+    admin_signin:"অ্যাডমিন সাইন ইন",admin_login:"নিরাপদ অ্যাডমিন লগইন",gait_lab:"হাঁটার ডেটাসেট ল্যাব",logout:"লগ আউট",
+    import_csv:"CSV আমদানি করুন",download_template:"CSV টেমপ্লেট ডাউনলোড",train_candidate:"পরীক্ষামূলক মডেল প্রশিক্ষণ",
+    admin_description:"শুধুমাত্র অনুমোদিত অ্যাডমিন হাঁটার ডেটাসেট আমদানি বা মডেল প্রশিক্ষণ করতে পারবেন।",
+    admin_user:"অ্যাডমিন ইউজার ID",admin_password:"অ্যাডমিন পাসওয়ার্ড",
+    patient_profile:"রোগীর প্রোফাইল",patient:"রোগী",dashboard:"ড্যাশবোর্ড",
+    calibration_reports:"ক্যালিব্রেশন ও রিপোর্ট",mark_stand:"১৮০° সোজা অবস্থান সেট করুন",clinical_pdf:"ক্লিনিক্যাল PDF তৈরি করুন"
+  }
+};
+
+function setLanguage(language) {
+  const lang = UI_TRANSLATIONS[language] ? language : 'en';
+  try { localStorage.setItem('jointsense_language', lang); } catch (err) {}
+  applyLanguage(lang);
+}
+function applyLanguage(language) {
+  const lang = UI_TRANSLATIONS[language] ? language : 'en';
+  const t = UI_TRANSLATIONS[lang];
+  document.documentElement.lang = lang === 'hi' ? 'hi' : lang === 'bn' ? 'bn' : 'en';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (t[key]) el.textContent = t[key];
+  });
+  const picker = document.getElementById('language-select');
+  if (picker) picker.value = lang;
+  const label = document.querySelector('.language-picker-label');
+  if (label) label.textContent = t.language;
+  const adminDesc = document.querySelector('#admin-login-panel > p');
+  if (adminDesc) adminDesc.textContent = t.admin_description;
+  const adminLabels = document.querySelectorAll('#admin-login-panel label');
+  if (adminLabels[0]) adminLabels[0].childNodes[0].textContent = t.admin_user + ' ';
+  if (adminLabels[1]) adminLabels[1].childNodes[0].textContent = t.admin_password + ' ';
+  document.querySelectorAll('.sidebar-section-label').forEach(el => {
+    const raw = el.textContent.trim();
+    if (raw === 'Patient') el.textContent = t.patient;
+    else if (raw === 'Dashboard') el.textContent = t.dashboard;
+    else if (raw === 'Calibration & Reports') el.textContent = t.calibration_reports;
+  });
+  const profileRole = document.querySelector('.sidebar-user-role');
+  if (profileRole) profileRole.textContent = t.patient_profile;
+}
+window.setLanguage = setLanguage;
+
+
 const PALETTES = {
   dashdark: {
     primary:   '#cb3cff',
@@ -3951,6 +4025,9 @@ function downloadGaitTemplate() {
 
 // ── INIT ON LOAD ───────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', () => {
+  let savedLanguage = 'en';
+  try { savedLanguage = localStorage.getItem('jointsense_language') || 'en'; } catch (err) {}
+  applyLanguage(savedLanguage);
   initCharts();
   drawGauge(0);
   initThreeKnee();
