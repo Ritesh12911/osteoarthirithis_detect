@@ -12,6 +12,20 @@ MIGRATION = ROOT / "backend/migrations/001_postgresql.sql"
 
 
 class PostgresTests(unittest.TestCase):
+    def test_neon_uses_trusted_roots_and_checks_hostname(self):
+        import ssl
+        from unittest.mock import patch
+        from backend import db_driver
+        url = "postgresql://test@ep-test-pooler.example.neon.tech/jointsense?sslmode=require"
+        db_driver._pool.cache_clear()
+        self.addCleanup(db_driver._pool.cache_clear)
+        with patch.dict(os.environ, DATABASE_URL=url), patch("psycopg_pool.ConnectionPool") as pool:
+            db_driver._pool()
+            config = pool.call_args.kwargs["kwargs"]
+            self.assertEqual(config["sslmode"], "verify-full")
+            roots = ssl.create_default_context(cafile=config["sslrootcert"])
+            self.assertGreater(len(roots.get_ca_certs()), 0)
+
     def _run(self, code, env):
         result = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT,
                                 text=True, capture_output=True, timeout=60)

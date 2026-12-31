@@ -49,7 +49,9 @@ def _pool():
         raise DatabaseUnavailable("Invalid DATABASE_URL. Check the PostgreSQL connection settings.") from None
 
     if host.endswith(".neon.tech"):
-        config.update(sslmode="verify-full", sslrootcert="system")
+        # The bundled libpq can have a different CA search path from the host.
+        import certifi
+        config.update(sslmode="verify-full", sslrootcert=certifi.where())
     elif host not in ("localhost", "127.0.0.1", "::1") and not host.startswith("/"):
         if config.get("sslmode") not in ("verify-ca", "verify-full"):
             config["sslmode"] = "require"
