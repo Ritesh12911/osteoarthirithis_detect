@@ -22,9 +22,8 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <!-- Socket.IO -->
   <script defer src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
-  <!-- Three.js & OrbitControls for 3D Knee Biomechanics -->
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <link rel="stylesheet" href="knee-rig.css" />
+  <script defer src="knee-rig.js"></script>
 
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
@@ -442,33 +441,8 @@
 
     <!-- ── 3D KNEE JOINT & RADAR BIOMETRIC SIGNATURE ────────────────────── -->
     <section class="viewport-row">
-      <div class="glass-card" style="padding: 18px;">
-        <div class="panel-header">
-          <h2 class="panel-title">
-            <span class="panel-dot live-dot"></span>
-            3D Biomechanical Knee &amp; Wearable Sensor Rig
-          </h2>
-          <span class="panel-subtitle">Real-time 3D Dual IMU Flexion &amp; Thermal Heatmap</span>
-        </div>
-        <div class="three-container">
-          <canvas id="knee-canvas"></canvas>
-          <div class="three-overlay">
-            <div class="three-badge-group">
-              <div class="three-badge"><span>Joint Angle:</span><strong id="hud-angle">180°</strong></div>
-              <div class="three-badge"><span>Capsule Heatmap:</span><strong id="hud-temp" style="color: var(--color-success)">33.2°C (Norm)</strong></div>
-              <div class="three-badge"><span>Acoustic Wave:</span><strong id="hud-crep">Inactive</strong></div>
-            </div>
-            <div class="three-controls">
-              <button class="three-btn" id="btn-reset-cam" title="Reset 3D Camera">↺</button>
-              <button class="three-btn" id="btn-wireframe" title="Toggle Wireframe">◇</button>
-              <button class="three-btn" id="btn-autorotate" title="Toggle Auto-Rotate">▶</button>
-            </div>
-          </div>
-          <div class="three-legend-hud">
-            <span>Drag to Rotate · Scroll to Zoom · Right Click to Pan</span>
-            <span>Femur / Patella / Tibia · Anterior Dual MPU-6050</span>
-          </div>
-        </div>
+      <div class="glass-card knee-card">
+        <section id="knee-rig" aria-label="Interactive knee model"></section>
       </div>
 
       <div class="glass-card" style="padding: 18px; display: flex; flex-direction: column;">

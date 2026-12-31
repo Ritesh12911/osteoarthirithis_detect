@@ -199,21 +199,7 @@ const state = {
   oaCount: 0,
   charts: {},
   radarChart: null,
-  // 3D Model State
-  three: {
-    scene: null,
-    camera: null,
-    renderer: null,
-    controls: null,
-    rootLeg: null,
-    femurGroup: null,
-    kneePivot: null,
-    capsuleMesh: null,
-    patellaMesh: null,
-    acousticRings: [],
-    wireframe: false,
-    autoRotate: false,
-  }
+  kneeRig: null
 };
 
 // ── REALTIME COLORS PLUGIN ─────────────────────────────────────
@@ -262,11 +248,6 @@ function setPalette(themeKey) {
     trendChartInstance.update('none');
   }
   drawGauge(state.lastReading?.inference?.risk_score ?? 0);
-
-  // Update 3D Lighting / Materials
-  if (state.three.capsuleMesh && !state.three.wireframe) {
-    state.three.capsuleMesh.material.color.set(p.primary);
-  }
 }
 
 function hexToRgba(hex, alpha = 1) {
@@ -274,398 +255,6 @@ function hexToRgba(hex, alpha = 1) {
   if (c.length === 3) c = c.split('').map(x => x + x).join('');
   const num = parseInt(c, 16);
   return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
-}
-
-// ── THREE.JS 3D BIOMECHANICAL KNEE VISUALIZER ──────────────────
-function initThreeKnee() {
-  const container = document.querySelector('.three-container');
-  const canvas    = document.getElementById('knee-canvas');
-  if (!container || !canvas || typeof THREE === 'undefined') return;
-
-  const width  = container.clientWidth;
-  const height = container.clientHeight;
-
-  // Scene & Camera
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x081028, 0.06);
-
-  const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-  camera.position.set(0, 0, 7.2);
-
-  // Renderer with Antialiasing & Transparency
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setSize(width, height);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-
-  // Controls
-  let controls = null;
-  if (typeof THREE.OrbitControls !== 'undefined') {
-    controls = new THREE.OrbitControls(camera, canvas);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
-    controls.autoRotate = false;
-    controls.autoRotateSpeed = 1.2;
-    controls.maxDistance = 12;
-    controls.minDistance = 3.5;
-  }
-
-  // Lights
-  const ambLight = new THREE.AmbientLight(0xffffff, 0.65);
-  scene.add(ambLight);
-
-  const keyLight = new THREE.DirectionalLight(0x00c2ff, 1.25);
-  keyLight.position.set(5, 8, 5);
-  scene.add(keyLight);
-
-  const rimLight = new THREE.DirectionalLight(0xcb3cff, 0.95);
-  rimLight.position.set(-5, -4, -5);
-  scene.add(rimLight);
-
-  const pointLight = new THREE.PointLight(0xffffff, 0.6, 10);
-  pointLight.position.set(0, 0, 3);
-  scene.add(pointLight);
-
-  // ── PROCEDURAL BIOMECHANICAL ANATOMY ─────────────────────────
-  const rootLeg = new THREE.Group();
-  scene.add(rootLeg);
-
-  // 1. FEMUR (Upper Bone)
-  const femurGroup = new THREE.Group();
-  femurGroup.position.set(0, 0.5, 0);
-
-  const femurMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
-    roughness: 0.35,
-    metalness: 0.25,
-    wireframe: false
-  });
-
-  const femurShaftGeo = new THREE.CylinderGeometry(0.38, 0.44, 2.2, 24);
-  const femurShaft    = new THREE.Mesh(femurShaftGeo, femurMat);
-  femurShaft.position.y = 1.1;
-  femurGroup.add(femurShaft);
-
-  // Femur Condyles (Knee Knuckle)
-  const condyleGeo = new THREE.SphereGeometry(0.48, 20, 16);
-  const condyleL   = new THREE.Mesh(condyleGeo, femurMat);
-  condyleL.position.set(-0.32, 0.05, 0);
-  condyleL.scale.set(1, 0.8, 1.2);
-  femurGroup.add(condyleL);
-
-  const condyleR   = new THREE.Mesh(condyleGeo, femurMat);
-  condyleR.position.set(0.32, 0.05, 0);
-  condyleR.scale.set(1, 0.8, 1.2);
-  femurGroup.add(condyleR);
-
-  // Upper Exoskeleton Collar (Brace Mount)
-  const collarMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    metalness: 0.8,
-    roughness: 0.2
-  });
-  const upperCollar = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.06, 12, 32), collarMat);
-  upperCollar.rotation.x = Math.PI / 2;
-  upperCollar.position.y = 1.2;
-  femurGroup.add(upperCollar);
-
-  // ESP32-S3 Microcontroller Mockup on Femur Collar
-  const espBox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.35, 0.1, 0.25),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5 })
-  );
-  espBox.position.set(0, 1.2, 0.55);
-  femurGroup.add(espBox);
-
-  // Status LED on ESP32
-  const ledMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.04, 12, 12),
-    new THREE.MeshBasicMaterial({ color: 0x10b981 })
-  );
-  ledMesh.position.set(0, 1.27, 0.55);
-  femurGroup.add(ledMesh);
-
-  // Dual IMU Pod 1: Thigh MPU-6050 (0x68, AD0->GND) - Cyan Pod on Femur Collar
-  const imuThighPod = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.12, 0.18),
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.7, roughness: 0.2 })
-  );
-  imuThighPod.position.set(0.52, 1.2, 0);
-  femurGroup.add(imuThighPod);
-
-  const imuThighLed = new THREE.Mesh(
-    new THREE.SphereGeometry(0.025, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-  );
-  imuThighLed.position.set(0.64, 1.2, 0);
-  femurGroup.add(imuThighLed);
-
-  rootLeg.add(femurGroup);
-
-  // 2. KNEE REVOLUTE JOINT PIVOT (Lower Leg Rotates Here)
-  const kneePivot = new THREE.Group();
-  kneePivot.position.set(0, 0.4, 0);
-  rootLeg.add(kneePivot);
-
-  // 3. TIBIA & FIBULA (Lower Bone)
-  const tibiaMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
-    roughness: 0.35,
-    metalness: 0.25,
-    wireframe: false
-  });
-
-  // Tibial Plateau (Top of shin)
-  const plateauGeo = new THREE.CylinderGeometry(0.52, 0.42, 0.3, 24);
-  const plateau    = new THREE.Mesh(plateauGeo, tibiaMat);
-  plateau.position.y = -0.15;
-  kneePivot.add(plateau);
-
-  // Tibia Shaft
-  const tibiaShaftGeo = new THREE.CylinderGeometry(0.36, 0.32, 2.3, 24);
-  const tibiaShaft    = new THREE.Mesh(tibiaShaftGeo, tibiaMat);
-  tibiaShaft.position.y = -1.3;
-  kneePivot.add(tibiaShaft);
-
-  // Fibula (Slender lateral bone)
-  const fibulaGeo = new THREE.CylinderGeometry(0.12, 0.1, 2.1, 16);
-  const fibula    = new THREE.Mesh(fibulaGeo, tibiaMat);
-  fibula.position.set(0.46, -1.3, 0);
-  kneePivot.add(fibula);
-
-  // Lower Exoskeleton Collar
-  const lowerCollar = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 12, 32), collarMat);
-  lowerCollar.rotation.x = Math.PI / 2;
-  lowerCollar.position.y = -1.1;
-  kneePivot.add(lowerCollar);
-
-  // Dual IMU Pod 2: Shank MPU-6050 (0x69, AD0->3V3) - Amber Pod on Tibia Collar
-  const imuShankPod = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.12, 0.18),
-    new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.7, roughness: 0.2 })
-  );
-  imuShankPod.position.set(0.48, -1.1, 0);
-  kneePivot.add(imuShankPod);
-
-  const imuShankLed = new THREE.Mesh(
-    new THREE.SphereGeometry(0.025, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
-  );
-  imuShankLed.position.set(0.60, -1.1, 0);
-  kneePivot.add(imuShankLed);
-
-  // 4. PATELLA (Floating Kneecap)
-  const patellaMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    roughness: 0.4,
-    metalness: 0.15
-  });
-  const patellaGeo = new THREE.SphereGeometry(0.32, 20, 16);
-  const patellaMesh = new THREE.Mesh(patellaGeo, patellaMat);
-  patellaMesh.scale.set(1, 1.25, 0.55);
-  patellaMesh.position.set(0, 0.45, 0.52);
-  rootLeg.add(patellaMesh);
-
-  // 5. JOINT CAPSULE / CARTILAGE (Thermal Diagnostic Heatmap Mesh)
-  const capsuleGeo = new THREE.TorusGeometry(0.46, 0.16, 16, 32);
-  const capsuleMat = new THREE.MeshStandardMaterial({
-    color: 0x22d3ee,
-    emissive: 0x22d3ee,
-    emissiveIntensity: 0.35,
-    transparent: true,
-    opacity: 0.75,
-    roughness: 0.2
-  });
-  const capsuleMesh = new THREE.Mesh(capsuleGeo, capsuleMat);
-  capsuleMesh.rotation.x = Math.PI / 2;
-  capsuleMesh.position.set(0, 0.38, 0);
-  rootLeg.add(capsuleMesh);
-
-  // 6. ACOUSTIC CREPITUS SHOCKWAVE RINGS
-  const acousticRings = [];
-  for (let i = 0; i < 3; i++) {
-    const ringGeo = new THREE.RingGeometry(0.6 + i * 0.2, 0.65 + i * 0.2, 32);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xf43f5e,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, 0.4, 0);
-    rootLeg.add(ring);
-    acousticRings.push(ring);
-  }
-
-  // Save to state
-  state.three = {
-    scene, camera, renderer, controls,
-    rootLeg, femurGroup, kneePivot, capsuleMesh, patellaMesh,
-    femurMat, tibiaMat, ledMesh,
-    acousticRings, wireframe: false, autoRotate: false
-  };
-
-  // ── RENDER LOOP ──────────────────────────────────────────────
-  let clock = new THREE.Clock();
-  function animate() {
-    requestAnimationFrame(animate);
-    const delta = clock.getDelta();
-
-    if (controls) controls.update();
-
-    // Animate acoustic crepitus rings if active
-    acousticRings.forEach((ring, idx) => {
-      if (ring.material.opacity > 0) {
-        ring.scale.addScalar(delta * 1.5);
-        ring.material.opacity -= delta * 0.9;
-        if (ring.material.opacity <= 0) {
-          ring.material.opacity = 0;
-          ring.scale.set(1, 1, 1);
-        }
-      }
-    });
-
-    renderer.render(scene, camera);
-  }
-  animate();
-
-  // Resize Handler
-  window.addEventListener('resize', () => {
-    if (!container || !camera || !renderer) return;
-    const w = container.clientWidth;
-    const h = container.clientHeight;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-  });
-
-  // Attach 3D HUD Toolbar Buttons
-  document.getElementById('btn-reset-cam')?.addEventListener('click', () => {
-    camera.position.set(0, 0, 7.2);
-    if (controls) controls.target.set(0, 0, 0);
-  });
-
-  document.getElementById('btn-wireframe')?.addEventListener('click', () => {
-    state.three.wireframe = !state.three.wireframe;
-    femurMat.wireframe = state.three.wireframe;
-    tibiaMat.wireframe = state.three.wireframe;
-    capsuleMat.wireframe = state.three.wireframe;
-  });
-
-  document.getElementById('btn-autorotate')?.addEventListener('click', () => {
-    state.three.autoRotate = !state.three.autoRotate;
-    if (controls) controls.autoRotate = state.three.autoRotate;
-  });
-}
-
-// ── UPDATE 3D MODEL FROM LIVE SENSOR VALUES ────────────────────
-// Fully aligned Dual IMU kinematics: Thigh IMU (0x68) + Shank IMU (0x69)
-function updateKnee3D(
-  flexAngle, jointTemp, crepitusScore, imuGyro,
-  pitch = 0, roll = 0, yaw = 0,
-  thighDeg = null, shankDeg = null,
-  thighPitch = null, thighRoll = null, thighYaw = null,
-  shankPitch = null, shankRoll = null, shankYaw = null,
-  angleRef = 0
-) {
-  const { kneePivot, rootLeg, femurGroup, capsuleMesh, patellaMesh, ledMesh, acousticRings } = state.three;
-  if (!kneePivot) return;
-
-  const DEG = Math.PI / 180;
-  const LERP_FACTOR = 0.70; // Snappy 60fps tracking with minimum delay (<20ms)
-
-  // 1. Anatomical Knee Flexion:
-  // If angleRef === 180 (v4.1 Standing=180 deg): 180 = 0 deg straight extension, 120 = 60 deg bent.
-  const isStand180 = (angleRef === 180 || flexAngle > 142);
-  const bendAngle = isStand180 ? Math.max(0, Math.min(150, 180 - flexAngle)) : Math.max(0, Math.min(145, flexAngle));
-  const flexRad = bendAngle * DEG;
-  kneePivot.rotation.x = THREE.MathUtils.lerp(kneePivot.rotation.x, flexRad, LERP_FACTOR);
-
-  // 2. Dual IMU 3D Spatial Orientation:
-  // Thigh IMU (0x68) sets whole leg / femur spatial orientation (+pitch forward swing tilts upper femur -X in Three.js)
-  const targetPitch = (thighPitch !== null && !isNaN(thighPitch)) ? thighPitch : pitch;
-  const targetRoll  = (thighRoll  !== null && !isNaN(thighRoll))  ? thighRoll  : roll;
-  const targetYaw   = (thighYaw   !== null && !isNaN(thighYaw))   ? thighYaw   : yaw;
-
-  if (rootLeg) {
-    const pitchSign = isStand180 ? -1 : 1;
-    rootLeg.rotation.x = THREE.MathUtils.lerp(rootLeg.rotation.x, pitchSign * targetPitch * DEG, LERP_FACTOR);
-    rootLeg.rotation.z = THREE.MathUtils.lerp(rootLeg.rotation.z, targetRoll  * DEG, LERP_FACTOR);
-    rootLeg.rotation.y = THREE.MathUtils.lerp(rootLeg.rotation.y, targetYaw   * DEG, LERP_FACTOR);
-  }
-
-  // 3. Shank IMU (0x69) Secondary Articulation (Varus/Valgus & Axial Tibial Tracking)
-  if (shankRoll !== null && thighRoll !== null && !isNaN(shankRoll) && !isNaN(thighRoll)) {
-    const varusValgus = (shankRoll - thighRoll) * 0.45 * DEG;
-    kneePivot.rotation.z = THREE.MathUtils.lerp(kneePivot.rotation.z, varusValgus, LERP_FACTOR);
-  } else {
-    kneePivot.rotation.z = THREE.MathUtils.lerp(kneePivot.rotation.z, 0, LERP_FACTOR);
-  }
-
-  if (shankYaw !== null && thighYaw !== null && !isNaN(shankYaw) && !isNaN(thighYaw)) {
-    const axialRot = (shankYaw - thighYaw) * 0.35 * DEG;
-    kneePivot.rotation.y = THREE.MathUtils.lerp(kneePivot.rotation.y, axialRot, LERP_FACTOR);
-  }
-
-  // 4. Patella (Kneecap) Biomechanical Glide
-  // Glides distally down and seats into trochlear groove as flexion angle increases
-  if (patellaMesh) {
-    const normBend = Math.min(1.0, bendAngle / 120.0);
-    const targetPatellaY = 0.45 - normBend * 0.22;
-    const targetPatellaZ = 0.52 - normBend * 0.14;
-    patellaMesh.position.y = THREE.MathUtils.lerp(patellaMesh.position.y, targetPatellaY, LERP_FACTOR);
-    patellaMesh.position.z = THREE.MathUtils.lerp(patellaMesh.position.z, targetPatellaZ, LERP_FACTOR);
-  }
-
-  // 5. Update orientation HUD: show Dual IMU angles if available
-  const hudAngle = document.getElementById('hud-angle');
-  if (hudAngle) {
-    if (thighDeg !== null && shankDeg !== null && (thighDeg !== 0 || shankDeg !== 0)) {
-      hudAngle.textContent = `${Math.round(flexAngle)}° | Thigh:${thighDeg.toFixed(0)}° Shank:${shankDeg.toFixed(0)}°`;
-    } else {
-      hudAngle.textContent = `${Math.round(flexAngle)}° | P:${targetPitch.toFixed(1)}° R:${targetRoll.toFixed(1)}°`;
-    }
-  }
-
-  // 6. MLX90614 Thermal Diagnostic Heatmap
-  if (capsuleMesh) {
-    let hexColor, label;
-    if (jointTemp < 34.0) {
-      hexColor = 0x22d3ee;
-      label = `${jointTemp.toFixed(1)}°C (Norm)`;
-    } else if (jointTemp < 35.5) {
-      hexColor = 0xf59e0b;
-      label = `${jointTemp.toFixed(1)}°C (Mild Inf)`;
-    } else {
-      hexColor = 0xf43f5e;
-      label = `${jointTemp.toFixed(1)}°C (Inflamed)`;
-    }
-    capsuleMesh.material.color.setHex(hexColor);
-    capsuleMesh.material.emissive.setHex(hexColor);
-    const hudTemp = document.getElementById('hud-temp');
-    if (hudTemp) {
-      hudTemp.textContent = label;
-      hudTemp.style.color = `#${hexColor.toString(16).padStart(6, '0')}`;
-    }
-  }
-
-  // 7. Crepitus Acoustic Shockwave Pulse
-  const hudCrep = document.getElementById('hud-crep');
-  if (crepitusScore > 0.35) {
-    if (hudCrep) { hudCrep.textContent = `Active (${crepitusScore.toFixed(2)})`; hudCrep.style.color = 'var(--color-accent)'; }
-    acousticRings.forEach((ring, i) => {
-      setTimeout(() => { ring.material.opacity = 0.85; ring.scale.set(1, 1, 1); }, i * 120);
-    });
-  } else {
-    if (hudCrep) { hudCrep.textContent = 'Normal / Low'; hudCrep.style.color = 'var(--text-secondary)'; }
-  }
-
-  // 8. LED color
-  if (ledMesh) {
-    if (crepitusScore > 0.6 || jointTemp > 36.0) ledMesh.material.color.setHex(0xf43f5e);
-    else if (crepitusScore > 0.3 || jointTemp > 34.8) ledMesh.material.color.setHex(0xf59e0b);
-    else ledMesh.material.color.setHex(0x10b981);
-  }
 }
 
 // ── SERIAL & BLE DATA PARSERS ──────────────────────────────────
@@ -857,6 +446,7 @@ async function connectWebBluetooth() {
         state.blePollTimer = null;
       }
       state.hwConnected = false;
+      state.kneeRig?.disconnect();
       state.bleDevice = null;
       state.bleServer = null;
       state.bleSensorChar = null;
@@ -1292,6 +882,7 @@ function connectSocket() {
     });
 
     state.socket.on('disconnect', () => {
+      if (!state.hwConnected) state.kneeRig?.disconnect();
       setConnStatus('error', 'Disconnected');
       setDeviceStatus(false);
     });
@@ -1346,31 +937,8 @@ function handleLiveData(payload) {
   // 3. Update Line Charts
   appendChartData(payload);
 
-  // 4. Update 3D Knee Model (with live IMU orientation from Dual MPU6050)
-  const flexAngle  = payload.sensors?.flex?.flex_angle_deg ?? payload.sensors?.imu?.knee_angle_deg ?? 0;
-  const jointTemp  = payload.sensors?.temperature?.joint_temp_c ?? 33.2;
-  const crepitus   = payload.sensors?.microphone?.crepitus_score ?? 0.05;
-  const imuGyro    = payload.sensors?.imu?.gyro_range_deg ?? 105;
-  const pitch      = payload.sensors?.imu?.pitch ?? payload.pitch ?? 0;
-  const roll       = payload.sensors?.imu?.roll  ?? payload.roll  ?? 0;
-  const yaw        = payload.sensors?.imu?.yaw   ?? payload.yaw   ?? 0;
-  const thighDeg   = payload.sensors?.imu?.thigh_angle_deg ?? null;
-  const shankDeg   = payload.sensors?.imu?.shank_angle_deg ?? null;
-  const thighPitch = payload.sensors?.imu?.thigh_pitch ?? null;
-  const thighRoll  = payload.sensors?.imu?.thigh_roll  ?? null;
-  const thighYaw   = payload.sensors?.imu?.thigh_yaw   ?? null;
-  const shankPitch = payload.sensors?.imu?.shank_pitch ?? null;
-  const shankRoll  = payload.sensors?.imu?.shank_roll  ?? null;
-  const shankYaw   = payload.sensors?.imu?.shank_yaw   ?? null;
-  const angleRef   = payload.angle_ref ?? payload.sensors?.flex?.angle_ref ?? 0;
-  updateKnee3D(
-    flexAngle, jointTemp, crepitus, imuGyro,
-    pitch, roll, yaw,
-    thighDeg, shankDeg,
-    thighPitch, thighRoll, thighYaw,
-    shankPitch, shankRoll, shankYaw,
-    angleRef
-  );
+  // The rig only consumes telemetry. Preview poses never enter the sensor pipeline.
+  state.kneeRig?.update(payload);
 
   // 5. Update Multi-Sensor Radar
   updateRadarChart(payload);
@@ -4030,9 +3598,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   let savedLanguage = 'en';
   try { savedLanguage = localStorage.getItem('jointsense_language') || 'en'; } catch (err) {}
   applyLanguage(savedLanguage);
+  state.kneeRig = window.JointSenseKnee?.mount(document.getElementById('knee-rig'));
+  if (state.lastReading) state.kneeRig?.update(state.lastReading);
   initCharts();
   drawGauge(0);
-  initThreeKnee();
   connectSocket();
   startClock();
   loadPatients();

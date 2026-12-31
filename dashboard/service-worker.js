@@ -7,7 +7,7 @@
    - Push notification support for high-risk alerts
    ============================================================ */
 
-const CACHE_NAME    = 'oadetect-v3.2.0';
+const CACHE_NAME    = 'oadetect-v3.3.0';
 const API_CACHE     = 'oadetect-api-v1';
 
 const STATIC_ASSETS = [
@@ -16,6 +16,8 @@ const STATIC_ASSETS = [
   '/style.css',
   '/premium.css',
   '/app.js',
+  '/knee-rig.css',
+  '/knee-rig.js',
   '/doctor-auth.js',
   '/doctor-auth.css',
   '/knee-motion.webp',
@@ -24,7 +26,6 @@ const STATIC_ASSETS = [
   'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap',
   'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
 ];
 
 // ── INSTALL ────────────────────────────────────────────────────
