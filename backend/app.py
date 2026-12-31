@@ -55,7 +55,7 @@ import time
 import random
 import threading
 from functools import wraps
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from flask import Flask, request, jsonify, send_from_directory, send_file, session
@@ -69,7 +69,7 @@ from backend import database as db
 from backend import inference as inf
 from backend import llm_service as llm
 from backend import report_generator as rpt
-from backend import storage, verification_email
+from backend import db_driver, verification_email
 from ml import gait_training
 
 # ─── APP SETUP ────────────────────────────────────────────────────────────────
@@ -87,13 +87,21 @@ DASHBOARD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 
 # Doctor accounts use verified email and per-doctor patient ownership.
 import hashlib, secrets, re
-from contextlib import closing
+from io import BytesIO
 from werkzeug.security import generate_password_hash
 
 AUTH_PUBLIC = {"/api/health", "/api/portal-feedback", "/api/auth/register", "/api/auth/resend", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/reference", "/api/model_info", "/api/ml/model-info", "/api/llm/status"}
 
+@app.errorhandler(db_driver.DatabaseUnavailable)
+def database_unavailable(exc):
+    return jsonify(error="Database unavailable. Please try again shortly.", status="unavailable"), 503
+
+
 def doctor_id():
-    return session.get("doctor_id")
+    # Account numbers can be reused when moving to a fresh database.
+    if session.get("store_id") == db.STORE_ID:
+        return session.get("doctor_id")
+    return None
 
 def owns_patient(pid):
     return bool(pid and pid != "ALL" and db.get_patient(str(pid), doctor_id=doctor_id()))
@@ -104,14 +112,17 @@ def doctor_workspace_guard():
         return None
     if not doctor_id():
         return jsonify({"error":"Verified doctor login required."}),401
-    body=request.get_json(silent=True) or {}
-    pid=request.args.get("patient_id") or body.get("patient_id")
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify(error="Expected a JSON object."), 400
+    pid = request.args.get("patient_id") if request.method in ("GET", "HEAD", "DELETE") else body.get("patient_id")
     if request.path in ("/api/data", "/api/screening", "/api/chat", "/api/chat/history", "/api/chat/clear", "/api/exercises", "/api/exercises/generate", "/api/diet", "/api/report/generate", "/api/compare", "/api/trend", "/api/report/download_latest") and not pid:
         return jsonify({"error":"A patient_id belonging to your workspace is required."}),400
-    if pid and pid != "ALL" and not owns_patient(pid):
+    if pid == "ALL" and request.path not in ("/api/history", "/api/stats", "/api/cohort"):
+        return jsonify(error="Select an individual patient."), 400
+    creating_patient = request.path == "/api/patients" and request.method == "POST"
+    if pid and pid != "ALL" and not creating_patient and not owns_patient(pid):
         return jsonify({"error":"Patient not found in your workspace."}),404
-    if request.path in ("/api/compare", "/api/trend", "/api/report/download_latest") and not pid:
-        return jsonify({"error":"A patient_id belonging to your workspace is required."}),400
     if request.path.startswith("/api/patients/"):
         if not owns_patient(request.path.rsplit("/",1)[-1]):
             return jsonify({"error":"Patient not found in your workspace."}),404
@@ -140,7 +151,10 @@ def auth_register():
 
     token = secrets.token_urlsafe(32)
     digest = hashlib.sha256(token.encode()).hexdigest()
-    with closing(db.get_conn()) as conn, conn:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    expires = (now + timedelta(minutes=30)).isoformat(sep=" ", timespec="seconds")
+    cooldown = (now + timedelta(minutes=29)).isoformat(sep=" ", timespec="seconds")
+    with db.transaction() as conn:
         if resend:
             previous = conn.execute(
                 "SELECT id, password_hash, verification_token_hash, verification_expires_at "
@@ -149,19 +163,19 @@ def auth_register():
             if not previous or not check_password_hash(previous["password_hash"], password):
                 return jsonify(error="Check your login details or register if you haven't created an account."), 400
             changed = conn.execute("""
-                UPDATE doctors SET verification_token_hash=?, verification_expires_at=datetime('now','+30 minutes')
+                UPDATE doctors SET verification_token_hash=?, verification_expires_at=?
                 WHERE id=? AND email_verified=0 AND is_active=1
-                AND (verification_expires_at IS NULL OR verification_expires_at <= datetime('now','+29 minutes'))
-            """, (digest, previous["id"]))
+                AND (verification_expires_at IS NULL OR verification_expires_at <= ?)
+            """, (digest, expires, previous["id"], cooldown))
             if not changed.rowcount:
                 return jsonify(error="Wait a minute before requesting another verification email."), 429
         else:
             inserted = conn.execute("""
                 INSERT INTO doctors(full_name, email, password_hash, clinic, registration_number,
                                     verification_token_hash, verification_expires_at)
-                VALUES(?,?,?,?,?,?,datetime('now','+30 minutes')) ON CONFLICT(email) DO NOTHING
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(email) DO NOTHING
             """, (name, email, generate_password_hash(password), str(b.get("clinic", ""))[:160],
-                  str(b.get("registration_number", ""))[:80], digest))
+                  str(b.get("registration_number", ""))[:80], digest, expires))
             if not inserted.rowcount:
                 return jsonify(error="This email is registered. Use Login to sign in or resend verification."), 409
 
@@ -171,7 +185,7 @@ def auth_register():
         # Provider responses may contain email addresses or credentials.
         reason = str(exc) if isinstance(exc, verification_email.DeliveryError) else type(exc).__name__
         app.logger.error("Verification email failed (%s). %s", config[1], reason)
-        with closing(db.get_conn()) as conn, conn:
+        with db.transaction() as conn:
             if resend:
                 conn.execute("""
                     UPDATE doctors SET verification_token_hash=?, verification_expires_at=?
@@ -191,22 +205,40 @@ def auth_register():
 
 @app.route("/api/auth/verify")
 def auth_verify():
-    token=request.args.get("token","")
-    digest=hashlib.sha256(token.encode()).hexdigest()
-    conn=db.get_conn(); cur=conn.execute("UPDATE doctors SET email_verified=1,verification_token_hash=NULL,verification_expires_at=NULL WHERE verification_token_hash=? AND email_verified=0 AND verification_expires_at>datetime('now')",(digest,)); conn.commit(); ok=cur.rowcount==1; conn.close()
-    return ("Email verified. You can now sign in.",200) if ok else ("Verification link invalid or expired.",400)
+    token = request.args.get("token", "")
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with db.transaction() as conn:
+        cur = conn.execute("""
+            UPDATE doctors SET email_verified=1,verification_token_hash=NULL,verification_expires_at=NULL
+            WHERE verification_token_hash=? AND email_verified=0 AND verification_expires_at>?
+        """, (digest, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")))
+        ok = cur.rowcount == 1
+    return ("Email verified. You can now sign in.", 200) if ok else ("Verification link invalid or expired.", 400)
 
-@app.route("/api/auth/login",methods=["POST"])
+
+@app.route("/api/auth/login", methods=["POST"])
 def auth_login():
-    b=request.get_json(silent=True) or {}; email=str(b.get("email","")).strip().lower(); password=str(b.get("password",""))
-    conn=db.get_conn(); row=conn.execute("SELECT * FROM doctors WHERE email=? AND is_active=1",(email,)).fetchone()
-    if not row or not check_password_hash(row["password_hash"],password):
-        conn.close(); return jsonify({"error":"Invalid email or password."}),401
+    b = request.get_json(silent=True) or {}
+    email = str(b.get("email", "")).strip().lower()
+    password = str(b.get("password", ""))
+    with db.transaction() as conn:
+        row = conn.execute("""
+            SELECT id,full_name,email,password_hash,email_verified FROM doctors
+            WHERE email=? AND is_active=1
+        """, (email,)).fetchone()
+    if not row or not check_password_hash(row["password_hash"], password):
+        return jsonify(error="Invalid email or password."), 401
     if not row["email_verified"]:
-        conn.close(); return jsonify({"error":"Please verify your email before signing in."}),403
-    conn.execute("UPDATE doctors SET last_login=CURRENT_TIMESTAMP WHERE id=?",(row["id"],)); conn.commit(); conn.close()
-    session.clear(); session["doctor_id"]=row["id"]; session["doctor_name"]=row["full_name"]; session.permanent=True
-    return jsonify({"status":"ok","doctor":{"id":row["id"],"full_name":row["full_name"],"email":row["email"]}})
+        return jsonify(error="Please verify your email before signing in."), 403
+    with db.transaction() as conn:
+        changed = conn.execute("UPDATE doctors SET last_login=CURRENT_TIMESTAMP WHERE id=? AND is_active=1", (row["id"],))
+        if not changed.rowcount:
+            return jsonify(error="Invalid email or password."), 401
+    session.clear()
+    session.update(doctor_id=row["id"], doctor_name=row["full_name"], store_id=db.STORE_ID)
+    session.permanent = True
+    return jsonify(status="ok", doctor={key: row[key] for key in ("id", "full_name", "email")})
+
 
 @app.route("/api/auth/logout",methods=["POST"])
 def auth_logout():
@@ -216,7 +248,8 @@ def auth_logout():
 def auth_me():
     did=doctor_id()
     if not did:return jsonify({"authenticated":False}),401
-    conn=db.get_conn(); row=conn.execute("SELECT id,full_name,email,clinic FROM doctors WHERE id=? AND is_active=1",(did,)).fetchone(); conn.close()
+    with db.transaction() as conn:
+        row = conn.execute("SELECT id,full_name,email,clinic FROM doctors WHERE id=? AND is_active=1", (did,)).fetchone()
     return jsonify({"authenticated":bool(row),"doctor":dict(row) if row else None}) if row else (jsonify({"authenticated":False}),401)
 
 
@@ -292,10 +325,10 @@ def portal_feedback():
     now = time.time()
     if now - session.get("portal_feedback_at", 0) < 60:
         return jsonify(error="Please wait a minute before rating again."), 429
-    with closing(db.get_conn()) as conn, conn:
+    with db.transaction() as conn:
         conn.execute("""
             INSERT INTO portal_feedback (topic, rating) VALUES (?, ?)
-            ON CONFLICT(topic, rating) DO UPDATE SET votes = votes + 1
+            ON CONFLICT(topic, rating) DO UPDATE SET votes = portal_feedback.votes + 1
         """, (topic, rating))
     session["portal_feedback_at"] = now
     return jsonify(status="ok"), 201
@@ -304,7 +337,7 @@ def portal_feedback():
 @app.route("/api/admin/portal-feedback", methods=["GET"])
 @admin_required
 def portal_feedback_summary():
-    with closing(db.get_conn()) as conn:
+    with db.transaction() as conn:
         rows = conn.execute("""
             SELECT topic, SUM(votes) AS total,
                    ROUND(1.0 * SUM(votes * rating) / SUM(votes), 1) AS average
@@ -357,7 +390,7 @@ def health_check():
         "service": "oa-detection-backend",
         "version": "2.1.0",
         "revision": os.environ.get("RENDER_GIT_COMMIT", "")[:12] or None,
-        "storage": "configured" if storage.DATA_DIR else "local",
+        "storage": db.check_storage(),
         "email_configured": verification_email.configured(),
         "timestamp": datetime.now().isoformat()
     })
@@ -412,6 +445,8 @@ def receive_data():
             "confidence":        result["confidence"]
         }), 200
 
+    except db_driver.DatabaseUnavailable:
+        raise
     except Exception as e:
         print(f"[ERR] /api/data: {e}")
         return jsonify({"error": str(e)}), 500
@@ -479,11 +514,7 @@ def complete_screening():
             "source": "completed_movement_screening",
             "completed_at": datetime.utcnow().isoformat() + "Z"
         }
-        screening_session_id = None
-        try:
-            screening_session_id = db.insert_session(rep_sample, screening_result)
-        except Exception as db_err:
-            print(f"[DB] Session insert notice: {db_err}")
+        screening_session_id = db.insert_session(rep_sample, screening_result)
 
         # Broadcast completed screening event to dashboard clients
         socketio.emit("screening_complete", screening_result, room="doctor_" + str(doctor_id()))
@@ -497,6 +528,8 @@ def complete_screening():
             "result": screening_result
         }), 200
 
+    except db_driver.DatabaseUnavailable:
+        raise
     except Exception as e:
         print(f"[ERR] /api/screening: {e}")
         return jsonify({"error": str(e)}), 500
@@ -567,10 +600,7 @@ def _build_payload(row_id, data, result):
 def get_history():
     limit      = int(request.args.get("limit", 100))
     patient_id = request.args.get("patient_id")
-    rows       = db.get_history(limit=limit, patient_id=patient_id)
-    if not patient_id or patient_id == "ALL":
-        owned = {p["patient_id"] for p in db.get_all_patients(doctor_id=doctor_id())}
-        rows = [r for r in rows if r.get("patient_id") in owned]
+    rows = db.get_history(limit=limit, patient_id=patient_id, doctor_id=doctor_id())
     return jsonify({"status": "ok", "data": rows, "count": len(rows)})
 
 
@@ -581,12 +611,7 @@ def get_reference():
 
 @app.route("/api/stats")
 def get_stats():
-    owned = {p["patient_id"] for p in db.get_all_patients(doctor_id=doctor_id())}
-    rows = [r for r in db.get_history(limit=100000) if r.get("patient_id") in owned]
-    normal = sum(1 for r in rows if r.get("label") == "Normal")
-    oa = sum(1 for r in rows if r.get("label") == "Early_OA")
-    avg = sum(float(r.get("risk_score") or 0) for r in rows) / len(rows) if rows else 0
-    return jsonify({"status":"ok","data":{"total_sessions":len(rows),"normal_count":normal,"oa_count":oa,"avg_risk_score":round(avg,3),"patient_count":len(owned)}})
+    return jsonify(status="ok", data=db.get_stats(doctor_id=doctor_id()))
 
 
 @app.route("/api/timeseries")
@@ -637,23 +662,16 @@ def get_ml_plot(filename):
 def patients():
     if request.method == "GET":
         patients_list = db.get_all_patients(doctor_id=doctor_id())
-        # Enrich with latest risk score from sessions
-        for p in patients_list:
-            hist = db.get_history(limit=1, patient_id=p["patient_id"])
-            if hist:
-                p["latest_risk"]  = hist[0].get("risk_score", 0)
-                p["latest_level"] = hist[0].get("risk_level", "UNKNOWN")
-                p["last_seen"]    = hist[0].get("timestamp", "")
-            else:
-                p["latest_risk"]  = None
-                p["latest_level"] = "NO_DATA"
-                p["last_seen"]    = ""
         return jsonify({"status": "ok", "patients": patients_list, "data": patients_list, "count": len(patients_list)})
 
     elif request.method == "POST":
         data = request.get_json(force=True) or {}
-        data.pop('doctor_id',None)
-        pid  = db.upsert_patient(data, doctor_id=doctor_id())
+        data.pop('doctor_id', None)
+        if data.get("patient_id") and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(data["patient_id"])):
+            return jsonify(error="Use letters, numbers, dashes or underscores for the patient ID."), 400
+        pid = db.upsert_patient(data, doctor_id=doctor_id())
+        if not pid:
+            return jsonify(error="Patient ID unavailable. Choose another ID."), 409
         return jsonify({"status": "ok", "patient_id": pid, "message": "Patient saved"})
 
 
@@ -722,11 +740,7 @@ def get_trend():
 
 @app.route("/api/cohort")
 def get_cohort():
-    data = db.get_cohort_stats()
-    owned_ids = {p['patient_id'] for p in db.get_all_patients(doctor_id=doctor_id())}
-    data['patients'] = [p for p in data.get('patients',[]) if p.get('patient_id') in owned_ids]
-    data['high_risk_patients'] = [p for p in data.get('high_risk_patients',[]) if p.get('patient_id') in owned_ids]
-    data['total_patients'] = len(data['patients']); data['high_risk_count'] = len(data['high_risk_patients'])
+    data = db.get_cohort_stats(doctor_id=doctor_id())
     return jsonify({"status": "ok", "data": data, **data})
 
 
@@ -748,14 +762,11 @@ def generate_report():
         if supplied_samples and selected_session_id is not None:
             # Reuse the exact persisted screening record when available; this
             # prevents duplicate history rows each time the PDF is downloaded.
-            conn = db.get_conn()
-            try:
+            with db.transaction() as conn:
                 stored_row = conn.execute(
                     "SELECT * FROM sessions WHERE id=? AND patient_id=?",
                     (int(selected_session_id), patient_id)
                 ).fetchone()
-            finally:
-                conn.close()
             if stored_row:
                 try:
                     stored_raw = json.loads(dict(stored_row).get("raw_data") or "{}")
@@ -798,16 +809,13 @@ def generate_report():
                          "risk_level": inference_result.get("risk_level"),
                          "label": inference_result.get("label"), "method": inference_result.get("method")}]
         else:
-            conn = db.get_conn()
-            try:
+            with db.transaction() as conn:
                 if selected_session_id is not None:
                     row = conn.execute("SELECT * FROM sessions WHERE id=? AND patient_id=?",
                                        (int(selected_session_id), patient_id)).fetchone()
                 else:
                     row = conn.execute("SELECT * FROM sessions WHERE patient_id=? ORDER BY timestamp DESC, id DESC LIMIT 1",
                                        (patient_id,)).fetchone()
-            finally:
-                conn.close()
             if not row:
                 return jsonify({"error": "No saved sensor session found. Connect the device and complete a test first."}), 409
             selected = dict(row)
@@ -899,53 +907,34 @@ def generate_report():
                         "sample_count": session_context.get("sample_count", 1),
                         "filename": os.path.basename(pdf_path),
                         "message": "Session-synchronised clinical report generated successfully"})
+    except db_driver.DatabaseUnavailable:
+        raise
     except Exception as e:
         print(f"[ERR] Report generation: {e}")
         return jsonify({"error": str(e)}), 500
 
 
+def _send_report(row):
+    if not row or not row["pdf_path"]:
+        return jsonify(error="Report not found"), 404
+    path = row["pdf_path"]
+    if row["pdf_bytes"] is not None:
+        data = BytesIO(row["pdf_bytes"])
+    elif os.path.isfile(path):
+        data = path
+    else:
+        return jsonify(error="Report file missing. Please regenerate."), 404
+    return send_file(data, as_attachment=True, download_name=os.path.basename(path), mimetype="application/pdf")
+
+
 @app.route("/api/report/<int:report_id>")
 def download_report(report_id):
-    """Download a generated PDF report."""
-    conn_reports = db.get_conn()
-    try:
-        row = conn_reports.execute(
-            "SELECT r.pdf_path FROM reports r JOIN patients p ON p.patient_id=r.patient_id WHERE r.id=? AND p.doctor_id=?", (report_id, doctor_id())
-        ).fetchone()
-    finally:
-        conn_reports.close()
-
-    if not row or not row["pdf_path"]:
-        return jsonify({"error": "Report not found"}), 404
-
-    pdf_path = row["pdf_path"]
-    if not os.path.exists(pdf_path):
-        return jsonify({"error": "Report file not found on disk"}), 404
-
-    return send_file(
-        pdf_path,
-        as_attachment=True,
-        download_name=os.path.basename(pdf_path),
-        mimetype="application/pdf"
-    )
+    return _send_report(db.report_for_download(doctor_id(), report_id=report_id))
 
 
 @app.route("/api/report/download_latest")
 def download_latest_report():
-    """Download the latest report for a patient — returns the file directly."""
-    patient_id = request.args.get("patient_id")
-    reports    = db.get_reports(patient_id)
-    if not reports:
-        return jsonify({"error": "No reports found for this patient"}), 404
-    latest = reports[0]
-    pdf_path = latest.get("pdf_path", "")
-    if not pdf_path or not os.path.exists(pdf_path):
-        return jsonify({"error": "Report file missing — please regenerate"}), 404
-    return send_file(
-        pdf_path, as_attachment=True,
-        download_name=os.path.basename(pdf_path),
-        mimetype="application/pdf"
-    )
+    return _send_report(db.report_for_download(doctor_id(), patient_id=request.args.get("patient_id")))
 
 
 # ─── LLM CLINICAL INSIGHTS ────────────────────────────────────────────────────
@@ -1186,7 +1175,7 @@ if __name__ == "__main__":
     print("  MDoNER")
     print("=" * 60)
 
-    db.init_db()
+    print(f"[DB] Storage: {db.check_storage()}")
 
     llm_info = llm.is_available()
     print(f"\n[LLM] Mode: {llm_info['mode']} | Model: {llm_info['model']}")

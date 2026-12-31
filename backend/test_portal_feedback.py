@@ -2,7 +2,6 @@
 import os
 import tempfile
 import unittest
-from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +10,7 @@ class PortalFeedbackTests(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, {"JOINTSENSE_DATA_DIR": folder}))
+        os.environ.pop("DATABASE_URL", None)  # Always isolate these SQLite tests.
         from backend import storage
         Path(folder, "oa_sessions.db").touch()
         with patch.object(storage, "DATA_DIR", folder):
@@ -52,7 +52,7 @@ class PortalFeedbackTests(unittest.TestCase):
                 session.clear()
             self.assertEqual(self.submit(rating, topic).status_code, 201)
         self.db.init_db()
-        with closing(self.db.get_conn()) as conn:
+        with self.db.transaction() as conn:
             rows = conn.execute("SELECT * FROM portal_feedback").fetchall()
             self.assertEqual(len(rows), 3)
             self.assertEqual(set(rows[0].keys()), {"topic", "rating", "votes"})

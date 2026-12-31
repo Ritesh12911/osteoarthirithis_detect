@@ -19,7 +19,7 @@
 ```
 ESP32-S3 (OsteoBelt Hub) ──(WiFi/BLE)──▶  Render Cloud / Flask  ──(WebSocket)──▶  JointSense Dashboard
   INMP441 Microphone (Crepitus)              ML Inference (KL 0-4)                  Live 3D & Charts
-  DS18B20 (Skin Temperature)                SQLite DB                              Risk Gauge
+  DS18B20 (Skin Temperature)                PostgreSQL                             Risk Gauge
   Dual MPU6050 IMU (Thigh + Shank)          REST API                               Cohort Analytics
   Flex Sensor ADC (Stiffness)               ReportLab PDF                          Mobile App (PWA / APK)
 ```
@@ -33,7 +33,7 @@ osteoarthirithis_detect/
 ├── android/                    ← Native Android application (Capacitor)
 ├── backend/
 │   ├── app.py                  ← Flask + Socket.IO production server
-│   ├── database.py             ← SQLite database & session storage
+│   ├── database.py             ← Account and patient data access
 │   ├── inference.py            ← ML model inference engine (KL grading)
 │   ├── llm_service.py          ← AI clinical advisory service
 │   ├── report_generator.py     ← PDF clinical report generator
@@ -66,7 +66,7 @@ Configure these environment variables on the backend host:
 - `ADMIN_USERNAME`: administrator login ID.
 - `ADMIN_PASSWORD_HASH`: Werkzeug password hash (never put a plaintext password in GitHub).
 - `COOKIE_SECURE=1`: keep secure session cookies enabled on HTTPS.
-- `JOINTSENSE_DATA_DIR` sets the directory for doctor and patient records, sessions, gait data and the candidate model.
+- `DATABASE_URL` selects PostgreSQL for all database records. `JOINTSENSE_DATA_DIR` controls the optional SQLite store and candidate model files.
 
 Generate a password hash locally with:
 
@@ -93,17 +93,23 @@ For other recipients, [verify a domain](https://resend.com/domains) and set `RES
 
 - The verification link uses `APP_BASE_URL` if set, otherwise Render's `RENDER_EXTERNAL_URL`. For a custom domain, set `APP_BASE_URL` to its public HTTPS origin. Local development also accepts an HTTP localhost address.
 - For existing SMTP deployments, leave `RESEND_API_KEY` unset. Configure `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and optionally `SMTP_FROM` (defaults to username) and `SMTP_PORT` (587 for STARTTLS by default, 465 for implicit TLS).
-- Pending registrations and verified accounts use SQLite. On a service with temporary storage, a redeploy can invalidate links and remove accounts. See the storage instructions below.
+- Pending registrations and verified accounts use the same database as the rest of the workspace.
 
-### Storage on Render
+### PostgreSQL on Render
 
-For durable storage, set `JOINTSENSE_DATA_DIR` to the exact, case-sensitive mount path of an [attached persistent disk](https://render.com/docs/disks), for example `/var/data`. Setting the variable alone does not attach a disk.
+A fresh PostgreSQL installation starts without doctors or patients. Switching databases signs out old sessions. Existing SQLite accounts and files are never imported automatically. Back up any data you intend to retain **before** deploying or changing service settings.
 
-For a disposable demo without a disk, leave the variable unset. JointSense uses the local `backend/` and `ml/` directories. **Render can discard local records on restart or redeploy.** Back up any required records before deploying.
+1. Create a dedicated PostgreSQL database. With the owner role on a direct connection, apply [the initial migration](backend/migrations/001_postgresql.sql) in one transaction, for example with `psql -X --single-transaction -v ON_ERROR_STOP=1 -f backend/migrations/001_postgresql.sql` using private libpq settings. Run this once per database. The script can be reapplied without clearing rows.
+2. Give the application a separate login with schema usage, table read/write access and sequence usage on the `jointsense` schema. On Neon choose a read/write role scoped to this database and schema. The web process does not need owner permissions.
+3. In the **JointSense web service** on Render, open **Environment**. Add `DATABASE_URL` with the pooled PostgreSQL URI for the application role. Keep the TLS parameters. Keep the URI private and keep the same strong `FLASK_SECRET_KEY` between deployments to preserve unexpired sessions. Configure the email sender as described above.
+4. Deploy and check [server health](https://jointsense-jmkt.onrender.com/api/health). Look for `"storage": "postgresql"` and `"status": "healthy"`. This checks the database identity. A blank, invalid or unreachable configured URL fails startup. Keep the variable present on subsequent deploys.
+5. Register and verify a test account. Add a synthetic patient and check the same account and record after a restart. Use test data until the hosting environment has been reviewed for handling sensitive records.
 
-If permissions prevent creation of a missing directory, the server logs a warning and uses local storage. If `/VAR/DATA` fails and `/var/data` already exists, it tries that directory first. An existing inaccessible store causes startup to fail so records do not split across locations.
+PostgreSQL stores doctor accounts, patient profiles, readings and screening results, exercises, PDF reports, chat history, reference profiles, aggregate portal feedback and gait samples. Deleting a patient in PostgreSQL also deletes that patient's associated records. The experimental candidate model file still uses the filesystem.
 
-Check `/api/health` after deploying. The `revision` field shows the Render commit prefix. A `storage` value of `configured` confirms the selected directory is in use. Verify the disk attachment in Render to confirm persistence.
+For local development without `DATABASE_URL`, JointSense uses SQLite under `backend/` and `ml/`, or in `JOINTSENSE_DATA_DIR` if configured. A directory setting alone does not provision persistent storage. Render can discard local files on restart or redeploy. The health values `local` and `configured` both indicate SQLite.
+
+Run `python -m unittest backend.test_storage backend.test_verification backend.test_portal_feedback backend.test_postgres`. To run the restart test, set `TEST_DATABASE_URL` to a disposable, empty localhost PostgreSQL database with permission to create a schema and a test role. The test leaves its fixtures in that disposable database. Never use a live database for tests.
 
 ### Gait CSV format
 

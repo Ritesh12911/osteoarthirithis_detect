@@ -2,13 +2,11 @@
    OA Detection System — Service Worker (PWA)
    MDoNER
    - Cache-first for static assets
-   - Network-first for API calls
-   - Offline fallback with cached readings
+   - Network-only for account and patient data
    - Push notification support for high-risk alerts
    ============================================================ */
 
-const CACHE_NAME    = 'oadetect-v3.3.1';
-const API_CACHE     = 'oadetect-api-v1';
+const CACHE_NAME    = 'oadetect-v3.4.0';
 
 const STATIC_ASSETS = [
   '/',
@@ -44,7 +42,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
       Promise.all(
-        keys.filter(k => k !== CACHE_NAME && k !== API_CACHE)
+        keys.filter(k => k.startsWith('oadetect-') && k !== CACHE_NAME)
             .map(k => caches.delete(k))
       )
     ).then(() => self.clients.claim())
@@ -61,17 +59,8 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Never store verification links or replay a cached sign-in state.
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/auth/') ||
-      url.pathname === '/api/admin/portal-feedback' || url.pathname === '/api/health') {
-    return;
-  }
-
-  // API calls: Network-first, cache fallback
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(networkFirstWithCache(event.request));
-    return;
-  }
+  // Never replay readings or reports across accounts and database changes.
+  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
 
   // Static assets: Cache-first, network fallback
   event.respondWith(cacheFirstWithNetwork(event.request));
@@ -91,26 +80,8 @@ async function cacheFirstWithNetwork(request) {
   } catch {
     return new Response(
       '<html><body style="background:#030712;color:#22d3ee;font-family:sans-serif;text-align:center;padding:20%">' +
-      '<h1>📡 OA Detect — Offline</h1><p>You are offline. Live data is unavailable.<br>Cached readings are still accessible.</p></body></html>',
+      '<h1>📡 OA Detect — Offline</h1><p>You are offline. Live data is unavailable.</p></body></html>',
       { headers: { 'Content-Type': 'text/html' } }
-    );
-  }
-}
-
-async function networkFirstWithCache(request) {
-  try {
-    const response = await fetch(request);
-    if (response && response.status === 200) {
-      const cache = await caches.open(API_CACHE);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    return new Response(
-      JSON.stringify({ status: 'offline', error: 'No network connection', cached: true }),
-      { headers: { 'Content-Type': 'application/json' } }
     );
   }
 }

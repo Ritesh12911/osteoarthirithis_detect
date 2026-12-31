@@ -2267,19 +2267,14 @@ async function loadPatients() {
   if (!grid) return;
   try {
     const res = await fetch(`${SERVER_URL}/api/patients`);
+    if (!res.ok) throw new Error("Patient list unavailable");
     const data = await res.json();
     const patients = data.patients || [];
     renderPatientGrid(patients);
     updatePatientSelect(patients);
   } catch (err) {
-    console.warn('[PATIENT] Load error, using clinical demo profiles:', err);
-    const demoPatients = [
-      { patient_id: 'PATIENT_001', name: 'Rajesh Sen', age: 62, gender: 'Male', bmi: 28.4, oa_grade: '3', comorbidities: 'Hypertension, Prior Meniscus Tear', notes: 'Reports morning stiffness >45 mins, pain aggravated by stairs.' },
-      { patient_id: 'PATIENT_002', name: 'Sunita Devi', age: 54, gender: 'Female', bmi: 25.1, oa_grade: '1', comorbidities: 'Type 2 Diabetes', notes: 'Early crepitus detected in right patellofemoral joint.' },
-      { patient_id: 'PATIENT_003', name: 'Bipul Bora', age: 47, gender: 'Male', bmi: 23.8, oa_grade: '0', comorbidities: 'None', notes: 'Asymptomatic screening candidate.' }
-    ];
-    renderPatientGrid(demoPatients);
-    updatePatientSelect(demoPatients);
+    grid.textContent = 'Patient records unavailable. Check your connection and sign in again.';
+    updatePatientSelect([]);
   }
 }
 
@@ -2287,7 +2282,7 @@ function updatePatientSelect(patients) {
   const sel = document.getElementById('patient-select');
   if (!sel) return;
   const cur = sel.value;
-  sel.innerHTML = patients.map(p => `<option value="${p.patient_id}">${p.name || p.patient_id} (${p.patient_id})</option>`).join('') + '<option value="ALL">All Cohort</option>';
+  sel.replaceChildren(...patients.map(p => new Option(`${p.name || p.patient_id} (${p.patient_id})`, p.patient_id)), new Option('All Cohort', 'ALL'));
   if (cur && [...sel.options].some(o => o.value === cur)) {
     sel.value = cur;
   }
@@ -2390,13 +2385,19 @@ async function savePatient(e) {
   try {
     const url = editId ? `${SERVER_URL}/api/patients/${editId}` : `${SERVER_URL}/api/patients`;
     const method = editId ? 'PUT' : 'POST';
-    await fetch(url, {
+    const response = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
+    if (!response.ok) {
+      const result = await response.json();
+      alert(result.error || 'Patient could not be saved.');
+      return;
+    }
   } catch (err) {
-    console.warn('[PATIENT] Save error:', err);
+    alert('Could not confirm the save. Check your connection and try again.');
+    return;
   }
 
   closePatientForm();
@@ -2408,7 +2409,7 @@ async function editPatient(patientId) {
     const res = await fetch(`${SERVER_URL}/api/patients/${patientId}`);
     if (res.ok) {
       const data = await res.json();
-      openPatientForm(data.patient || data);
+      openPatientForm(data.patient || data.data || data);
       return;
     }
   } catch (e) {}
@@ -2416,10 +2417,14 @@ async function editPatient(patientId) {
 }
 
 async function deletePatient(patientId) {
-  if (!confirm(`Are you sure you want to delete patient ${patientId}?`)) return;
+  if (!confirm(`Delete patient ${patientId}? In PostgreSQL this also deletes their readings, reports, exercises and chat history.`)) return;
   try {
-    await fetch(`${SERVER_URL}/api/patients/${patientId}`, { method: 'DELETE' });
-  } catch (e) {}
+    const response = await fetch(`${SERVER_URL}/api/patients/${patientId}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error();
+  } catch (e) {
+    showAlert('Could not confirm patient deletion. Check your connection and reload.');
+    return;
+  }
   loadPatients();
 }
 
@@ -2449,37 +2454,14 @@ let cohortChartInstance = null;
 async function loadCohortData() {
   try {
     const res = await fetch(`${SERVER_URL}/api/cohort`);
+    if (!res.ok) throw new Error("Cohort unavailable");
     const data = await res.json();
     renderCohortKPIs(data);
     renderCohortChart(data);
     renderHighRiskList(data.high_risk_patients || []);
     renderCohortGrid(data.patients || []);
   } catch (err) {
-    console.warn('[COHORT] Fetch error, using fallback:', err);
-    const mock = {
-      total_patients: 12,
-      high_risk_count: 4,
-      total_sessions: 148,
-      oa_readings_count: 52,
-      distribution: { normal: 6, early_oa: 4, critical: 2 },
-      high_risk_patients: [
-        { patient_id: 'PATIENT_001', name: 'Rajesh Sen', risk_score: 0.84, oa_grade: '3' },
-        { patient_id: 'PATIENT_005', name: 'Geeta Baruah', risk_score: 0.78, oa_grade: '3' },
-        { patient_id: 'PATIENT_008', name: 'Manish Kalita', risk_score: 0.72, oa_grade: '2' }
-      ],
-      patients: [
-        { patient_id: 'PATIENT_001', name: 'Rajesh Sen', age: 62, risk_score: 0.84, oa_grade: '3', sessions: 28 },
-        { patient_id: 'PATIENT_002', name: 'Sunita Devi', age: 54, risk_score: 0.38, oa_grade: '1', sessions: 14 },
-        { patient_id: 'PATIENT_003', name: 'Bipul Bora', age: 47, risk_score: 0.12, oa_grade: '0', sessions: 9 },
-        { patient_id: 'PATIENT_004', name: 'Ananya Roy', age: 59, risk_score: 0.45, oa_grade: '2', sessions: 19 },
-        { patient_id: 'PATIENT_005', name: 'Geeta Baruah', age: 68, risk_score: 0.78, oa_grade: '3', sessions: 32 },
-        { patient_id: 'PATIENT_006', name: 'Pranab Saikia', age: 51, risk_score: 0.22, oa_grade: '0', sessions: 8 }
-      ]
-    };
-    renderCohortKPIs(mock);
-    renderCohortChart(mock);
-    renderHighRiskList(mock.high_risk_patients);
-    renderCohortGrid(mock.patients);
+    showAlert('Cohort data unavailable. Check your connection and reload.');
   }
 }
 

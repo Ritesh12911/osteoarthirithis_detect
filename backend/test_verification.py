@@ -3,7 +3,6 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +20,7 @@ class VerificationTests(unittest.TestCase):
             "SMTP_USERNAME": "", "SMTP_PASSWORD": "", "SMTP_PORT": "", "SMTP_FROM": "",
         }))
         # Keep import-time schema initialization and migration off the live database.
+        os.environ.pop("DATABASE_URL", None)  # Always isolate these SQLite tests.
         from backend import storage
         Path(temp.name, "oa_sessions.db").touch()
         with patch.object(storage, "DATA_DIR", temp.name):
@@ -52,7 +52,7 @@ class VerificationTests(unittest.TestCase):
         return url
 
     def age_link(self, delta):
-        with closing(self.db.get_conn()) as conn, conn:
+        with self.db.transaction() as conn:
             conn.execute("UPDATE doctors SET verification_expires_at=datetime('now', ?)", (delta,))
 
     def test_setup_required_before_registration(self):
@@ -60,7 +60,7 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(self.client.get("/api/health").json["email_configured"])
         self.assertEqual(self.post("register").status_code, 503)
         self.https.assert_not_called()
-        with closing(self.db.get_conn()) as conn:
+        with self.db.transaction() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM doctors").fetchone()[0], 0)
 
     def test_verification_required_and_link_works_once(self):

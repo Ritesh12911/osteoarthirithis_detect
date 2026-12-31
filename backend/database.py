@@ -1,6 +1,6 @@
 """
 =============================================================
- OA Detection System — SQLite Database Module
+ OA Detection System — PostgreSQL and SQLite
  MDoNER
 =============================================================
  Tables:
@@ -13,21 +13,22 @@
 =============================================================
 """
 
-import sqlite3
+from pathlib import Path
+from uuid import uuid4
 import json
 import os
 import shutil
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 if __package__:
-    from . import storage
+    from . import storage, db_driver
 else:
-    import storage
+    import storage, db_driver
 
 LEGACY_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oa_sessions.db")
 DATA_DIR = storage.DATA_DIR or os.path.dirname(LEGACY_DB_PATH)
 DB_PATH = os.path.join(DATA_DIR, "oa_sessions.db")
-if DB_PATH != LEGACY_DB_PATH and os.path.exists(LEGACY_DB_PATH) and not os.path.exists(DB_PATH):
+if not db_driver.using_postgres() and DB_PATH != LEGACY_DB_PATH and os.path.exists(LEGACY_DB_PATH) and not os.path.exists(DB_PATH):
     shutil.copy2(LEGACY_DB_PATH, DB_PATH)
 
 SCHEMA = """
@@ -140,32 +141,44 @@ CREATE INDEX IF NOT EXISTS idx_ex_pid      ON exercises(patient_id);
 
 # ─── CONNECTION ───────────────────────────────────────────────────────────────
 
-def get_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+def transaction():
+    return db_driver.transaction(DB_PATH)
 
 
 def init_db():
-    conn = get_conn()
-    conn.executescript(SCHEMA)
-    cols = {r['name'] for r in conn.execute('PRAGMA table_info(patients)').fetchall()}
-    if 'doctor_id' not in cols: conn.execute('ALTER TABLE patients ADD COLUMN doctor_id INTEGER REFERENCES doctors(id)')
-    conn.execute('CREATE INDEX IF NOT EXISTS idx_patients_doctor ON patients(doctor_id)')
-    conn.commit()
+    global STORE_ID
+    with transaction() as conn:
+        if db_driver.using_postgres():
+            # PostgreSQL DDL is installed separately by the owner. The app only needs DML.
+            installed = conn.execute("SELECT store_id FROM installation WHERE version=1").fetchone()
+            if not installed:
+                raise db_driver.DatabaseUnavailable("Apply the JointSense PostgreSQL migration first.")
+            STORE_ID = str(installed["store_id"])
+            _seed_reference_profiles(conn)
+            return
 
-    # Seed reference profiles if empty
-    cur = conn.execute("SELECT COUNT(*) as cnt FROM reference_profiles")
-    if cur.fetchone()["cnt"] == 0:
-        _seed_reference_profiles(conn)
+        conn.executescript(SCHEMA)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(patients)")}
+        if "doctor_id" not in cols:
+            conn.execute("ALTER TABLE patients ADD COLUMN doctor_id INTEGER REFERENCES doctors(id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_patients_doctor ON patients(doctor_id)")
+        conn.execute("CREATE TABLE IF NOT EXISTS installation (version INTEGER PRIMARY KEY, store_id TEXT NOT NULL)")
+        conn.execute("INSERT OR IGNORE INTO installation VALUES (1, ?)", (str(uuid4()),))
+        STORE_ID = conn.execute("SELECT store_id FROM installation WHERE version=1").fetchone()["store_id"]
+        if not conn.execute("SELECT 1 FROM reference_profiles LIMIT 1").fetchone():
+            _seed_reference_profiles(conn)
+        if not conn.execute("SELECT 1 FROM patients LIMIT 1").fetchone():
+            _seed_demo_patients(conn)
 
-    # Seed demo patient profiles if empty
-    cur2 = conn.execute("SELECT COUNT(*) as cnt FROM patients")
-    if cur2.fetchone()["cnt"] == 0:
-        _seed_demo_patients(conn)
 
-    conn.close()
-    print(f"[DB] Database initialized at {DB_PATH}")
+def check_storage():
+    if db_driver.using_postgres():
+        with transaction() as conn:
+            row = conn.execute("SELECT store_id FROM installation WHERE version=1").fetchone()
+            if not row or str(row["store_id"]) != STORE_ID:
+                raise db_driver.DatabaseUnavailable("Database identity changed.")
+        return "postgresql"
+    return "configured" if storage.DATA_DIR else "local"
 
 
 def _seed_reference_profiles(conn):
@@ -184,15 +197,13 @@ def _seed_reference_profiles(conn):
         "flex_angle_deg": 55, "flex_stiffness": 0.67
     }
     conn.execute(
-        "INSERT INTO reference_profiles (profile_type, features) VALUES (?,?)",
+        "INSERT INTO reference_profiles (profile_type, features) VALUES (?,?) ON CONFLICT DO NOTHING",
         ("normal", json.dumps(normal_profile))
     )
     conn.execute(
-        "INSERT INTO reference_profiles (profile_type, features) VALUES (?,?)",
+        "INSERT INTO reference_profiles (profile_type, features) VALUES (?,?) ON CONFLICT DO NOTHING",
         ("oa", json.dumps(oa_profile))
     )
-    conn.commit()
-    print("[DB] Seeded reference profiles (Normal + OA)")
 
 
 def _seed_demo_patients(conn):
@@ -209,22 +220,17 @@ def _seed_demo_patients(conn):
               (patient_id, name, age, gender, bmi, comorbidities, notes, oa_grade)
             VALUES (?,?,?,?,?,?,?,?)
         """, p)
-    conn.commit()
     print("[DB] Seeded 5 demo patient profiles")
 
 
-# Auto-initialize database on import so tables and seeds always exist
-try:
-    init_db()
-except Exception as _e:
-    print(f"[DB] Notice: Auto-init deferred: {_e}")
+# Fail startup rather than writing to an unexpected store.
+init_db()
 
 
 # ─── SESSIONS ─────────────────────────────────────────────────────────────────
 
 def insert_session(sensor_data: dict, inference_result: dict) -> int:
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         payload = {
             "patient_id":        sensor_data.get("patient_id", "PATIENT_001"),
             "side":              sensor_data.get("side", "LEFT"),
@@ -250,7 +256,7 @@ def insert_session(sensor_data: dict, inference_result: dict) -> int:
             "raw_data":          json.dumps(sensor_data),
             "inference_result":  json.dumps(inference_result),
         }
-        conn.execute("""
+        cursor = conn.execute("""
             INSERT INTO sessions (
                 patient_id, side, sample_idx,
                 audio_rms, dominant_freq_hz, crepitus_score,
@@ -269,98 +275,91 @@ def insert_session(sensor_data: dict, inference_result: dict) -> int:
                 :flex_angle_deg, :flex_stiffness,
                 :risk_score, :risk_level, :label, :confidence, :method,
                 :raw_data, :inference_result
-            )
+            ) RETURNING id
         """, payload)
-        conn.commit()
-        row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        return row_id
-    finally:
-        conn.close()
+        return cursor.fetchone()["id"]
 
 
-def get_history(limit: int = 100, patient_id: str = None) -> list:
-    conn = get_conn()
-    try:
-        if patient_id and patient_id != "ALL":
+def get_history(limit: int = 100, patient_id: str = None, doctor_id=None) -> list:
+    with transaction() as conn:
+        if doctor_id is not None:
+            sql = """SELECT s.* FROM sessions s JOIN patients p ON p.patient_id=s.patient_id
+                     WHERE p.doctor_id=?"""
+            params = [doctor_id]
+            if patient_id and patient_id != "ALL":
+                sql += " AND p.patient_id=?"
+                params.append(patient_id)
+            rows = conn.execute(sql + " ORDER BY s.timestamp DESC, s.id DESC LIMIT ?", (*params, limit)).fetchall()
+        elif patient_id and patient_id != "ALL":
             rows = conn.execute("""
-                SELECT * FROM sessions WHERE patient_id=? ORDER BY timestamp DESC LIMIT ?
+                SELECT * FROM sessions WHERE patient_id=? ORDER BY timestamp DESC, id DESC LIMIT ?
             """, (patient_id, limit)).fetchall()
         else:
             rows = conn.execute("""
-                SELECT * FROM sessions ORDER BY timestamp DESC LIMIT ?
+                SELECT * FROM sessions ORDER BY timestamp DESC, id DESC LIMIT ?
             """, (limit,)).fetchall()
         return [dict(r) for r in rows]
-    finally:
-        conn.close()
 
 
 def get_reference_profiles() -> dict:
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         rows = conn.execute("SELECT profile_type, features FROM reference_profiles").fetchall()
         return {r["profile_type"]: json.loads(r["features"]) for r in rows}
-    finally:
-        conn.close()
 
 
-def get_stats() -> dict:
-    conn = get_conn()
-    try:
-        total     = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
-        normal_ct = conn.execute("SELECT COUNT(*) FROM sessions WHERE label='Normal'").fetchone()[0]
-        oa_ct     = conn.execute("SELECT COUNT(*) FROM sessions WHERE label='Early_OA'").fetchone()[0]
-        avg_risk  = conn.execute("SELECT AVG(risk_score) FROM sessions").fetchone()[0] or 0.0
-        patients  = conn.execute("SELECT COUNT(DISTINCT patient_id) FROM sessions").fetchone()[0]
-        return {
-            "total_sessions":  total,
-            "normal_count":    normal_ct,
-            "oa_count":        oa_ct,
-            "avg_risk_score":  round(avg_risk, 3),
-            "patient_count":   patients,
-        }
-    finally:
-        conn.close()
+def get_stats(doctor_id=None) -> dict:
+    with transaction() as conn:
+        row = conn.execute("""
+            SELECT COUNT(s.id) AS total_sessions,
+                   COUNT(CASE WHEN s.label='Normal' THEN 1 END) AS normal_count,
+                   COUNT(CASE WHEN s.label='Early_OA' THEN 1 END) AS oa_count,
+                   AVG(s.risk_score) AS avg_risk_score, COUNT(DISTINCT p.patient_id) AS patient_count
+            FROM patients p LEFT JOIN sessions s ON p.patient_id=s.patient_id
+        """ + (" WHERE p.doctor_id=?" if doctor_id is not None else ""),
+            (doctor_id,) if doctor_id is not None else ()).fetchone()
+        result = dict(row)
+        result["avg_risk_score"] = round(result["avg_risk_score"] or 0, 3)
+        return result
 
 
 def get_time_series(patient_id: str, limit: int = 50) -> list:
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         rows = conn.execute("""
             SELECT timestamp, risk_score, label, joint_temp_c,
                    crepitus_score, flex_angle_deg, step_symmetry, audio_rms
             FROM sessions WHERE patient_id=?
-            ORDER BY timestamp DESC LIMIT ?
+            ORDER BY timestamp DESC, id DESC LIMIT ?
         """, (patient_id, limit)).fetchall()
         return [dict(r) for r in reversed(rows)]
-    finally:
-        conn.close()
 
 
 # ─── PATIENT PROFILES ─────────────────────────────────────────────────────────
 
 def get_all_patients(doctor_id=None) -> list:
-    conn = get_conn()
-    try:
-        rows = (conn.execute("SELECT * FROM patients WHERE doctor_id=? ORDER BY created_at DESC", (doctor_id,)).fetchall() if doctor_id is not None else conn.execute("SELECT * FROM patients ORDER BY created_at DESC").fetchall())
+    with transaction() as conn:
+        # Fetch the latest summary in one query without transferring raw sensor snapshots.
+        rows = conn.execute("""
+            SELECT p.*, s.risk_score AS latest_risk, COALESCE(s.risk_level, 'NO_DATA') AS latest_level,
+                   COALESCE(CAST(s.timestamp AS TEXT), '') AS last_seen
+            FROM patients p LEFT JOIN sessions s ON s.id=(
+                SELECT h.id FROM sessions h WHERE h.patient_id=p.patient_id
+                ORDER BY h.timestamp DESC, h.id DESC LIMIT 1
+            )
+        """ + (" WHERE p.doctor_id=?" if doctor_id is not None else "") + " ORDER BY p.created_at DESC",
+            (doctor_id,) if doctor_id is not None else ()).fetchall()
         return [dict(r) for r in rows]
-    finally:
-        conn.close()
 
 
 def get_patient(patient_id: str, doctor_id=None) -> dict:
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         row = (conn.execute("SELECT * FROM patients WHERE patient_id=? AND doctor_id=?", (patient_id, doctor_id)).fetchone() if doctor_id is not None else conn.execute("SELECT * FROM patients WHERE patient_id=?", (patient_id,)).fetchone())
         return dict(row) if row else {}
-    finally:
-        conn.close()
 
 
 def upsert_patient(data: dict, doctor_id=None) -> str:
-    conn = get_conn()
-    try:
-        pid = data.get("patient_id", f"PATIENT_{int(datetime.utcnow().timestamp())}")
-        conn.execute("""
+    with transaction() as conn:
+        pid = data.get("patient_id") or f"PATIENT_{uuid4().hex[:16]}"
+        cursor = conn.execute("""
             INSERT INTO patients (patient_id, doctor_id, name, age, gender, bmi, comorbidities, notes, oa_grade, updated_at)
             VALUES (:patient_id, :doctor_id, :name, :age, :gender, :bmi, :comorbidities, :notes, :oa_grade, CURRENT_TIMESTAMP)
             ON CONFLICT(patient_id) DO UPDATE SET
@@ -380,29 +379,21 @@ def upsert_patient(data: dict, doctor_id=None) -> str:
             "notes":         data.get("notes", ""),
             "oa_grade":      data.get("oa_grade", "Unknown"),
         })
-        conn.commit()
-        return pid
-    finally:
-        conn.close()
+        return pid if cursor.rowcount else None
 
 
 def delete_patient(patient_id: str, doctor_id=None) -> bool:
-    conn = get_conn()
-    try:
-        conn.execute("DELETE FROM patients WHERE patient_id=? AND doctor_id=?", (patient_id, doctor_id) if doctor_id is not None else (patient_id,))
-        conn.commit()
-        return True
-    finally:
-        conn.close()
+    with transaction() as conn:
+        cursor = conn.execute("DELETE FROM patients WHERE patient_id=? AND doctor_id=?", (patient_id, doctor_id))
+        return cursor.rowcount == 1
 
 
 # ─── TREND ANALYSIS ───────────────────────────────────────────────────────────
 
 def get_trend_data(patient_id: str, days: int = 30) -> list:
     """Return daily-averaged risk score + key metrics for a patient over the last N days."""
-    conn = get_conn()
-    try:
-        since = (datetime.utcnow() - timedelta(days=days)).isoformat()
+    with transaction() as conn:
+        since = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)).isoformat(sep=" ")
         rows = conn.execute("""
             SELECT
                 DATE(timestamp) as date,
@@ -429,16 +420,13 @@ def get_trend_data(patient_id: str, days: int = 30) -> list:
             d["avg_sym"]   = round(d["avg_sym"]  or 0, 3)
             result.append(d)
         return result
-    finally:
-        conn.close()
 
 
 # ─── COHORT / MULTI-PATIENT ───────────────────────────────────────────────────
 
-def get_cohort_stats() -> dict:
+def get_cohort_stats(doctor_id) -> dict:
     """Aggregate stats across all patients for the cohort dashboard."""
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         # Query from patients table so all registered patients are included
         patient_rows = conn.execute("""
             SELECT
@@ -451,14 +439,16 @@ def get_cohort_stats() -> dict:
                 p.comorbidities,
                 COALESCE(AVG(s.risk_score), 0.15) as avg_risk,
                 COALESCE(MAX(s.risk_score), 0.15) as max_risk,
-                COALESCE(MAX(s.timestamp), '')    as last_seen,
+                COALESCE(CAST(MAX(s.timestamp) AS TEXT), '')    as last_seen,
                 COUNT(s.id)                       as total_readings,
-                SUM(CASE WHEN s.label='Early_OA' THEN 1 ELSE 0 END) as oa_readings
+                COUNT(CASE WHEN s.label='Early_OA' THEN 1 END) as oa_readings,
+                COUNT(CASE WHEN s.label='Normal' THEN 1 END) as normal_readings
             FROM patients p
             LEFT JOIN sessions s ON p.patient_id = s.patient_id
+            WHERE p.doctor_id=?
             GROUP BY p.patient_id
             ORDER BY avg_risk DESC
-        """).fetchall()
+        """, (doctor_id,)).fetchall()
 
         patients_data = []
         for r in patient_rows:
@@ -474,9 +464,9 @@ def get_cohort_stats() -> dict:
             patients_data.append(d)
 
         # Population-level counts
-        total        = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
-        normal_ct    = conn.execute("SELECT COUNT(*) FROM sessions WHERE label='Normal'").fetchone()[0]
-        oa_ct        = conn.execute("SELECT COUNT(*) FROM sessions WHERE label='Early_OA'").fetchone()[0]
+        total = sum(p["total_readings"] for p in patients_data)
+        normal_ct = sum(p["normal_readings"] for p in patients_data)
+        oa_ct = sum(p["oa_readings"] for p in patients_data)
         pt_count     = len(patients_data)
         high_risk_ct = sum(1 for p in patients_data if p["avg_risk"] >= 0.55)
 
@@ -500,98 +490,87 @@ def get_cohort_stats() -> dict:
                 "high_risk_count": high_risk_ct,
             }
         }
-    finally:
-        conn.close()
 
 
 # ─── EXERCISES ────────────────────────────────────────────────────────────────
 
 def save_exercise_protocol(patient_id: str, protocol: dict, risk_score: float, oa_grade: str) -> int:
-    conn = get_conn()
-    try:
-        conn.execute("""
+    with transaction() as conn:
+        cursor = conn.execute("""
             INSERT INTO exercises (patient_id, protocol_json, oa_grade, risk_score)
-            VALUES (?,?,?,?)
+            VALUES (?,?,?,?) RETURNING id
         """, (patient_id, json.dumps(protocol), oa_grade, risk_score))
-        conn.commit()
-        row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        return row_id
-    finally:
-        conn.close()
+        return cursor.fetchone()["id"]
 
 
 def get_latest_exercise(patient_id: str) -> dict:
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         row = conn.execute("""
-            SELECT * FROM exercises WHERE patient_id=? ORDER BY generated_at DESC LIMIT 1
+            SELECT * FROM exercises WHERE patient_id=? ORDER BY generated_at DESC, id DESC LIMIT 1
         """, (patient_id,)).fetchone()
         if row:
             d = dict(row)
             d["protocol"] = json.loads(d.get("protocol_json", "{}"))
             return d
         return {}
-    finally:
-        conn.close()
 
 
 # ─── REPORTS ──────────────────────────────────────────────────────────────────
 
 def save_report(patient_id: str, pdf_path: str, summary: dict) -> int:
-    conn = get_conn()
-    try:
-        conn.execute("""
+    with transaction() as conn:
+        if db_driver.using_postgres():
+            path = Path(pdf_path)
+            return conn.execute("""
+                INSERT INTO reports (patient_id, pdf_path, pdf_bytes, summary_json)
+                VALUES (?,?,?,?) RETURNING id
+            """, (patient_id, path.name, path.read_bytes(), json.dumps(summary))).fetchone()["id"]
+        cursor = conn.execute("""
             INSERT INTO reports (patient_id, pdf_path, summary_json)
-            VALUES (?,?,?)
+            VALUES (?,?,?) RETURNING id
         """, (patient_id, pdf_path, json.dumps(summary)))
-        conn.commit()
-        row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        return row_id
-    finally:
-        conn.close()
+        return cursor.fetchone()["id"]
 
 
 def get_reports(patient_id: str) -> list:
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         rows = conn.execute("""
-            SELECT * FROM reports WHERE patient_id=? ORDER BY generated_at DESC
+            SELECT id, patient_id, pdf_path, summary_json, generated_at FROM reports WHERE patient_id=? ORDER BY generated_at DESC, id DESC
         """, (patient_id,)).fetchall()
         return [dict(r) for r in rows]
-    finally:
-        conn.close()
+
+
+def report_for_download(doctor_id, *, report_id=None, patient_id=None):
+    field = "r.id" if report_id is not None else "r.patient_id"
+    content = "r.pdf_bytes" if db_driver.using_postgres() else "NULL"
+    with transaction() as conn:
+        return conn.execute(f"""
+            SELECT r.pdf_path, {content} AS pdf_bytes
+            FROM reports r JOIN patients p ON p.patient_id=r.patient_id
+            WHERE p.doctor_id=? AND {field}=?
+            ORDER BY r.generated_at DESC, r.id DESC LIMIT 1
+        """, (doctor_id, report_id if report_id is not None else patient_id)).fetchone()
 
 
 # ─── CHAT HISTORY ─────────────────────────────────────────────────────────────
 
 def add_chat_message(patient_id: str, role: str, message: str) -> int:
-    conn = get_conn()
-    try:
-        conn.execute("""
-            INSERT INTO chat_history (patient_id, role, message) VALUES (?,?,?)
+    with transaction() as conn:
+        cursor = conn.execute("""
+            INSERT INTO chat_history (patient_id, role, message) VALUES (?,?,?) RETURNING id
         """, (patient_id, role, message))
-        conn.commit()
-        return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-    finally:
-        conn.close()
+        return cursor.fetchone()["id"]
 
 
 def get_chat_history(patient_id: str, limit: int = 20) -> list:
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         rows = conn.execute("""
             SELECT role, message, timestamp FROM chat_history
-            WHERE patient_id=? ORDER BY timestamp DESC LIMIT ?
+            WHERE patient_id=? ORDER BY timestamp DESC, id DESC LIMIT ?
         """, (patient_id, limit)).fetchall()
         return [dict(r) for r in reversed(rows)]
-    finally:
-        conn.close()
 
 
 def clear_chat_history(patient_id: str):
-    conn = get_conn()
-    try:
+    with transaction() as conn:
         conn.execute("DELETE FROM chat_history WHERE patient_id=?", (patient_id,))
-        conn.commit()
-    finally:
-        conn.close()

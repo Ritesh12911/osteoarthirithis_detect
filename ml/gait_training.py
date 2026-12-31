@@ -10,8 +10,6 @@ import json
 import math
 import os
 import pickle
-import sqlite3
-from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import numpy as np
@@ -26,7 +24,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if not __package__:
     import sys
     sys.path.insert(0, os.path.dirname(BASE_DIR))
-from backend import storage
+from backend import db_driver, storage
 
 DATA_DIR = storage.DATA_DIR or BASE_DIR
 DB_PATH = os.path.join(DATA_DIR, "gait_training.db")
@@ -38,21 +36,14 @@ FEATURES = [
 LABELS = {"normal", "knee_oa", "other_gait"}
 REQUIRED = {"participant_id", "label", "consent_confirmed", "clinician_verified", *FEATURES}
 
-@contextmanager
 def _conn():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    return db_driver.transaction(DB_PATH)
+
 
 def init_store():
+    if db_driver.using_postgres():
+        # Managed by the same PostgreSQL migration as patient records.
+        return
     with _conn() as conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS gait_samples (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,7 +94,7 @@ def dataset_summary():
     init_store()
     with _conn() as conn:
         rows = conn.execute("SELECT label, COUNT(*) n, COUNT(DISTINCT participant_id) people FROM gait_samples GROUP BY label").fetchall()
-        total = conn.execute("SELECT COUNT(*) FROM gait_samples").fetchone()[0]
+        total = conn.execute("SELECT COUNT(*) AS n FROM gait_samples").fetchone()["n"]
     return {"total_rows": total, "classes": {r["label"]: {"rows": r["n"], "participants": r["people"]} for r in rows},
             "features": FEATURES, "labels": sorted(LABELS)}
 
