@@ -7,7 +7,7 @@
    - Push notification support for high-risk alerts
    ============================================================ */
 
-const CACHE_NAME    = 'oadetect-v3.3.0';
+const CACHE_NAME    = 'oadetect-v3.3.1';
 const API_CACHE     = 'oadetect-api-v1';
 
 const STATIC_ASSETS = [

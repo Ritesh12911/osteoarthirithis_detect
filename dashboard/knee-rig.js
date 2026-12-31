@@ -426,7 +426,10 @@
       const mode=mat.uniforms?.kind?.value;
       const scan=mat.uniforms?.scan?.value;
       const pos=g.attributes.position, normals=g.attributes.normal;
-      const indices=g.index.array, count=pos.count;
+      // Extruded wearable housings use consecutive vertex triples. The
+      // bone meshes and bands use an explicit index buffer instead.
+      const indices=g.index?.array, count=pos.count;
+      const elementCount=indices?.length ?? count;
       mvp.multiplyMatrices(vp,mesh.matrixWorld);
       normal.multiplyMatrices(cameraInverse,mesh.matrixWorld);
       const m=mvp.elements, n=normal.elements;
@@ -460,8 +463,10 @@
         }
       }
       const data=frame.data;
-      for(let i=0;i<indices.length;i+=3){
-        const a=indices[i]*6,b=indices[i+1]*6,c=indices[i+2]*6;
+      for(let i=0;i<elementCount;i+=3){
+        const a=(indices ? indices[i] : i)*6;
+        const b=(indices ? indices[i+1] : i+1)*6;
+        const c=(indices ? indices[i+2] : i+2)*6;
         const x=v[a],y=v[a+1],bx=v[b]-x,by=v[b+1]-y,cx=v[c]-x,cy=v[c+1]-y;
         const det=bx*cy-cx*by;
         if(Math.abs(det)<.01)continue;
